@@ -31,8 +31,24 @@ o Tennis practice
 
 Set BUJOLITE_DIR to choose the journal folder. Otherwise the platform-local data directory under bujolite/journal is used. Do not run multiple writers against the same journal simultaneously.
 
+## GitHub sync
+
+Create a **separate private GitHub data repository** and initialize it with a README. Create a fine-grained personal access token restricted to that repository, with **Contents: Read and write**. Use the same repository on mobile and CLI. Journal files are stored as `journal/YYYY-MM-DD.txt` on its default branch.
+
+Build BujoLite with Rust 1.89 or newer. The `bujo sync` command also requires Node.js 22 or newer. Quit the journal UI before syncing. In Bash:
+
+```bash
+export BUJOLITE_GITHUB_REPO=owner/private-journal
+read -rsp "GitHub token: " BUJOLITE_GITHUB_TOKEN; echo
+export BUJOLITE_GITHUB_TOKEN
+bujo sync
+unset BUJOLITE_GITHUB_TOKEN
+```
+
+You can keep writing offline. When both sides append to the same previously synced day, sync combines their additions. For overlapping edits, both copies stay in place and sync reports the date. Compare the local file and the GitHub copy, then use the same chosen or combined text in both to resolve it. An empty day is saved as an empty file. Removing a file outside BujoLite does not propagate a deletion.
+
 ## Status
 
-Experimental MVP. Terminal fonts and external IMEs determine CJK display and input; native Rime integration, wrapping long entries, printing, synchronization, and mobile integration are not implemented yet. 
+Experimental MVP. Terminal fonts and external IMEs determine CJK display and input; native Rime integration, wrapping long entries, and printing are not implemented yet.
 
 MIT licensed.

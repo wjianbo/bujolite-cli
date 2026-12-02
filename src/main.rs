@@ -9,8 +9,31 @@ use unicode_segmentation::UnicodeSegmentation;
 
 fn main() -> io::Result<()> {
     if std::env::args().any(|a| a == "--help" || a == "-h") {
-        println!("BujoLite CLI\nUsage: bujo\nBUJOLITE_DIR sets the journal directory.");
+        println!("BujoLite CLI\nUsage: bujo [sync]\nBUJOLITE_DIR sets the journal directory.");
         return Ok(());
+    }
+    let root = storage::root()?;
+    std::fs::create_dir_all(&root)?;
+    let lock = std::fs::OpenOptions::new()
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .open(root.join(".bujolite.lock"))?;
+    lock.try_lock().map_err(|error| {
+        io::Error::other(format!("Unable to lock the journal: {error}"))
+    })?;
+    if std::env::args().nth(1).as_deref() == Some("sync") {
+        let status = std::process::Command::new("node")
+            .arg("-e")
+            .arg(concat!(
+                include_str!("github-sync.js"),
+                include_str!("github-sync-cli.js")
+            ))
+            .arg(root)
+            .status()
+            .map_err(|error| io::Error::other(format!("Sync needs Node.js 22 or newer: {error}")))?;
+        drop(lock);
+        std::process::exit(status.code().unwrap_or(1));
     }
     let mut terminal = ratatui::try_init()?;
     let result = run(&mut terminal);
