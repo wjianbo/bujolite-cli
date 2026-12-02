@@ -1,0 +1,17 @@
+[package]
+name = "bujolite-cli"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+description = "A lightweight, plain-text bullet journal for your terminal."
+
+[[bin]]
+name = "bujo"
+path = "src/main.rs"
+
+[dependencies]
+ratatui = "0.29"
+chrono = "0.4"
+dirs = "6"
+unicode-segmentation = "1.12"
+tempfile = "3"

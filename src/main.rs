@@ -1,0 +1,96 @@
+mod journal;
+mod storage;
+
+use std::io;
+use chrono::{Local, Days};
+use ratatui::{DefaultTerminal, Frame, layout::{Constraint, Layout}, style::{Style, Color, Modifier}, widgets::{List, ListItem, ListState, Paragraph}};
+use ratatui::crossterm::event::{self, Event, KeyCode, KeyEventKind, KeyModifiers};
+use unicode_segmentation::UnicodeSegmentation;
+
+fn main() -> io::Result<()> {
+    if std::env::args().any(|a| a == "--help" || a == "-h") {
+        println!("BujoLite CLI\nUsage: bujo\nBUJOLITE_DIR sets the journal directory.");
+        return Ok(());
+    }
+    let mut terminal = ratatui::try_init()?;
+    let result = run(&mut terminal);
+    ratatui::restore();
+    result
+}
+
+fn run(terminal: &mut DefaultTerminal) -> io::Result<()> {
+    let mut date = Local::now().date_naive();
+    let mut lines = storage::load(date)?;
+    let mut state = ListState::default();
+    if !lines.is_empty() { state.select(Some(0)); }
+    let mut draft: Option<String> = None;
+    let mut edit: Option<usize> = None;
+    loop {
+        terminal.draw(|f| draw(f, date.to_string(), &lines, &mut state, draft.as_deref()))?;
+        match event::read()? {
+            Event::Key(key) if key.kind != KeyEventKind::Release => {
+                if key.modifiers.contains(KeyModifiers::CONTROL) && key.code == KeyCode::Char('c') { break; }
+                if let Some(input) = draft.as_mut() {
+                    match key.code {
+                        KeyCode::Esc => { draft = None; edit = None; }
+                        KeyCode::Backspace => {
+                            if let Some((i, _)) = input.grapheme_indices(true).last() { input.truncate(i); }
+                        }
+                        KeyCode::Enter => {
+                            let value = input.trim_end().to_owned();
+                            if value.is_empty() || [".","x","o","-","*","<",">"].contains(&value.as_str()) {
+                                draft = None; edit = None; continue;
+                            }
+                            if let Some(i) = edit.take() { lines[i] = value; draft = None; }
+                            else {
+                                let prefix = journal::continuation(&value);
+                                lines.push(value);
+                                state.select(Some(lines.len()-1));
+                                draft = Some(prefix);
+                            }
+                            storage::save(date, &lines)?;
+                        }
+                        KeyCode::Char(c) if !key.modifiers.intersects(KeyModifiers::CONTROL | KeyModifiers::ALT) => input.push(c),
+                        _ => {}
+                    }
+                    continue;
+                }
+                match key.code {
+                    KeyCode::Char('q') => break,
+                    KeyCode::Char('a') => draft = Some(String::new()),
+                    KeyCode::Char('e') => if let Some(i) = state.selected() { edit = Some(i); draft = Some(lines[i].clone()); },
+                    KeyCode::Char(' ') => if let Some(i) = state.selected() {
+                        if let Some(value) = journal::toggle(&lines[i]) { lines[i] = value; storage::save(date, &lines)?; }
+                    },
+                    KeyCode::Down | KeyCode::Char('j') => if !lines.is_empty() { state.select(Some(state.selected().map_or(0, |i| (i+1).min(lines.len()-1)))); },
+                    KeyCode::Up | KeyCode::Char('k') => if !lines.is_empty() { state.select(Some(state.selected().unwrap_or(0).saturating_sub(1))); },
+                    KeyCode::Left | KeyCode::Right | KeyCode::Char('t') => {
+                        date = match key.code {
+                            KeyCode::Left => date.checked_sub_days(Days::new(1)).unwrap_or(date),
+                            KeyCode::Right => date.checked_add_days(Days::new(1)).unwrap_or(date),
+                            _ => Local::now().date_naive(),
+                        };
+                        lines = storage::load(date)?;
+                        state = ListState::default();
+                        if !lines.is_empty() { state.select(Some(0)); }
+                    }
+                    _ => {}
+                }
+            }
+            _ => {}
+        }
+    }
+    Ok(())
+}
+
+fn draw(f: &mut Frame, date: String, lines: &[String], state: &mut ListState, draft: Option<&str>) {
+    let [header, body, input, footer] = Layout::vertical([Constraint::Length(1), Constraint::Min(0), Constraint::Length(2), Constraint::Length(1)]).areas(f.area());
+    f.render_widget(Paragraph::new(format!("BUJOLITE  /  {date}")).style(Style::default().fg(Color::Green).add_modifier(Modifier::BOLD)), header);
+    let items: Vec<ListItem> = lines.iter().map(|s| {
+        let item = ListItem::new(journal::display(s));
+        if s.starts_with("x ") { item.style(Style::default().add_modifier(Modifier::DIM)) } else { item }
+    }).collect();
+    f.render_stateful_widget(List::new(items).highlight_symbol("› ").highlight_style(Style::default().add_modifier(Modifier::REVERSED)), body, state);
+    f.render_widget(Paragraph::new(match draft { Some(s) => format!("{s}▏"), None => "Press a to add an entry".into() }).wrap(ratatui::widgets::Wrap { trim: false }), input);
+    f.render_widget(Paragraph::new(if draft.is_some() { "Enter save • Esc cancel • Backspace erase" } else { "a add  e edit  Space done  ↑↓ select  ←→ date  t today  q quit" }).style(Style::default().add_modifier(Modifier::DIM)), footer);
+}
