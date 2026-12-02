@@ -25,8 +25,9 @@ fn run(terminal: &mut DefaultTerminal) -> io::Result<()> {
     if !lines.is_empty() { state.select(Some(0)); }
     let mut draft: Option<String> = None;
     let mut edit: Option<usize> = None;
+    let mut insert_at = lines.len();
     loop {
-        terminal.draw(|f| draw(f, date.to_string(), &lines, &mut state, draft.as_deref()))?;
+        terminal.draw(|f| draw(f, date.to_string(), &lines, &mut state, draft.as_deref(), edit, insert_at))?;
         match event::read()? {
             Event::Key(key) if key.kind != KeyEventKind::Release => {
                 if key.modifiers.contains(KeyModifiers::CONTROL) && key.code == KeyCode::Char('c') { break; }
@@ -44,8 +45,9 @@ fn run(terminal: &mut DefaultTerminal) -> io::Result<()> {
                             if let Some(i) = edit.take() { lines[i] = value; draft = None; }
                             else {
                                 let prefix = journal::continuation(&value);
-                                lines.push(value);
-                                state.select(Some(lines.len()-1));
+                                lines.insert(insert_at, value);
+                                state.select(Some(insert_at));
+                                insert_at += 1;
                                 draft = Some(prefix);
                             }
                             storage::save(date, &lines)?;
@@ -57,7 +59,10 @@ fn run(terminal: &mut DefaultTerminal) -> io::Result<()> {
                 }
                 match key.code {
                     KeyCode::Char('q') => break,
-                    KeyCode::Char('a') => draft = Some(String::new()),
+                    KeyCode::Char('a') => {
+                        insert_at = state.selected().map_or(lines.len(), |i| i + 1);
+                        draft = Some(String::new());
+                    },
                     KeyCode::Char('e') => if let Some(i) = state.selected() { edit = Some(i); draft = Some(lines[i].clone()); },
                     KeyCode::Char(' ') => if let Some(i) = state.selected() {
                         if let Some(value) = journal::toggle(&lines[i]) { lines[i] = value; storage::save(date, &lines)?; }
@@ -83,14 +88,25 @@ fn run(terminal: &mut DefaultTerminal) -> io::Result<()> {
     Ok(())
 }
 
-fn draw(f: &mut Frame, date: String, lines: &[String], state: &mut ListState, draft: Option<&str>) {
-    let [header, body, input, footer] = Layout::vertical([Constraint::Length(1), Constraint::Min(0), Constraint::Length(2), Constraint::Length(1)]).areas(f.area());
+fn draw(f: &mut Frame, date: String, lines: &[String], state: &mut ListState, draft: Option<&str>, edit: Option<usize>, insert_at: usize) {
+    let [header, body, footer] = Layout::vertical([Constraint::Length(1), Constraint::Min(0), Constraint::Length(1)]).areas(f.area());
     f.render_widget(Paragraph::new(format!("BUJOLITE  /  {date}")).style(Style::default().fg(Color::Green).add_modifier(Modifier::BOLD)), header);
-    let items: Vec<ListItem> = lines.iter().map(|s| {
+    let mut items: Vec<ListItem> = lines.iter().map(|s| {
         let item = ListItem::new(journal::display(s));
         if s.starts_with("x ") { item.style(Style::default().add_modifier(Modifier::DIM)) } else { item }
     }).collect();
-    f.render_stateful_widget(List::new(items).highlight_symbol("› ").highlight_style(Style::default().add_modifier(Modifier::REVERSED)), body, state);
-    f.render_widget(Paragraph::new(match draft { Some(s) => format!("{s}▏"), None => "Press a to add an entry".into() }).wrap(ratatui::widgets::Wrap { trim: false }), input);
+    let mut editing_state = state.clone();
+    if let Some(text) = draft {
+        let index = edit.unwrap_or(insert_at);
+        let item = ListItem::new(format!("{text}▏")).style(Style::default().fg(Color::Green));
+        if edit.is_some() { items[index] = item; } else { items.insert(index, item); }
+        editing_state.select(Some(index));
+    }
+    let list = List::new(items).highlight_symbol("› ").highlight_style(Style::default().add_modifier(Modifier::REVERSED));
+    if draft.is_some() {
+        f.render_stateful_widget(list, body, &mut editing_state);
+    } else {
+        f.render_stateful_widget(list, body, state);
+    }
     f.render_widget(Paragraph::new(if draft.is_some() { "Enter save • Esc cancel • Backspace erase" } else { "a add  e edit  Space done  ↑↓ select  ←→ date  t today  q quit" }).style(Style::default().add_modifier(Modifier::DIM)), footer);
 }
