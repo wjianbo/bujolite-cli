@@ -27,6 +27,7 @@ fn main() -> io::Result<()> {
             .arg("-e")
             .arg(concat!(
                 include_str!("github-sync.js"),
+                include_str!("github-sync-ssh.js"),
                 include_str!("github-sync-cli.js")
             ))
             .arg(root)

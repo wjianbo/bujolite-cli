@@ -28,6 +28,10 @@ async function syncJournal(store, repository, token, fetcher = fetch) {
     return raw ? response.text() : response.json();
   }
 
+  return syncWithRepository(store, request);
+}
+
+async function syncWithRepository(store, request) {
   const repo = await request();
   if (repo.visibility !== 'private') throw new Error('Choose a private GitHub data repository.');
   const branch = encodeURIComponent(repo.default_branch);
@@ -119,4 +123,4 @@ async function syncJournal(store, repository, token, fetcher = fetch) {
   return {uploaded: uploads.length, downloaded: downloads.length, conflicts};
 }
 
-module.exports = {syncJournal};
+module.exports = {syncJournal, syncWithRepository};

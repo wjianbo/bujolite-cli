@@ -5,9 +5,10 @@ async function main() {
   const root = process.argv[1];
   const repository = process.env.BUJOLITE_GITHUB_REPO || '';
   const token = process.env.BUJOLITE_GITHUB_TOKEN || '';
-  if (!repository || !token) throw new Error('Set BUJOLITE_GITHUB_REPO and BUJOLITE_GITHUB_TOKEN.');
+  const ssh = process.env.BUJOLITE_GITHUB_SSH || '';
+  if (!ssh && (!repository || !token)) throw new Error('Set BUJOLITE_GITHUB_SSH, or BUJOLITE_GITHUB_REPO and BUJOLITE_GITHUB_TOKEN.');
   await fs.mkdir(root, {recursive: true});
-  const metadata = '.github-sync-state.json';
+  const metadata = ssh ? '.github-ssh-sync-state.json' : '.github-sync-state.json';
   async function read(name) {
     try {
       return await fs.readFile(path.join(root, name), 'utf8');
@@ -26,7 +27,7 @@ async function main() {
       await fs.rm(temporary, {recursive: true, force: true});
     }
   }
-  const result = await syncJournal({
+  const store = {
     list: () => fs.readdir(root),
     read, write,
     async readState() {
@@ -34,7 +35,8 @@ async function main() {
       return text === null ? null : JSON.parse(text);
     },
     writeState: state => write(metadata, JSON.stringify(state)),
-  }, repository, token);
+  };
+  const result = ssh ? await syncOverSsh(store, ssh) : await syncJournal(store, repository, token);
   console.log('Uploaded %d, downloaded %d.', result.uploaded, result.downloaded);
   if (result.conflicts.length) {
     console.error('Both versions kept for: ' + result.conflicts.join(', '));

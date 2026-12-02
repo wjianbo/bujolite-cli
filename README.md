@@ -35,7 +35,22 @@ Set BUJOLITE_DIR to choose the journal folder. Otherwise the platform-local data
 
 Create a **separate private GitHub data repository** and initialize it with a README. Create a fine-grained personal access token restricted to that repository, with **Contents: Read and write**. Use the same repository on mobile and CLI. Journal files are stored as `journal/YYYY-MM-DD.txt` on its default branch.
 
-Build BujoLite with Rust 1.89 or newer. The `bujo sync` command also requires Node.js 22 or newer. Quit the journal UI before syncing. In Bash:
+Build BujoLite with Rust 1.89 or newer. The `bujo sync` command also requires Node.js 22 or newer. Quit the journal UI before syncing.
+
+### DevTerm with SSH
+
+Set the SSH URL of your **private data repository**. SSH does not report repository visibility, so check that the repository is private in GitHub before syncing. Git uses your existing SSH key and Git commit identity.
+
+```bash
+export BUJOLITE_GITHUB_SSH=git@github.com:OWNER/PRIVATE-JOURNAL.git
+bujo sync
+```
+
+You can add the export to `~/.bashrc`. CLI SSH mode needs Git and takes precedence when the variable is set. Mobile still uses a token. SSH and API keep separate local sync history, so review any conflicting days on the first run after switching methods.
+
+### DevTerm with a token
+
+Unset `BUJOLITE_GITHUB_SSH` if previously set. In Bash:
 
 ```bash
 export BUJOLITE_GITHUB_REPO=owner/private-journal
