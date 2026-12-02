@@ -26,8 +26,9 @@ fn run(terminal: &mut DefaultTerminal) -> io::Result<()> {
     let mut draft: Option<String> = None;
     let mut edit: Option<usize> = None;
     let mut insert_at = lines.len();
+    let mut pending_delete = None;
     loop {
-        terminal.draw(|f| draw(f, date.to_string(), &lines, &mut state, draft.as_deref(), edit, insert_at))?;
+        terminal.draw(|f| draw(f, date.to_string(), &lines, &mut state, draft.as_deref(), edit, insert_at, pending_delete.is_some()))?;
         match event::read()? {
             Event::Key(key) if key.kind != KeyEventKind::Release => {
                 if key.modifiers.contains(KeyModifiers::CONTROL) && key.code == KeyCode::Char('c') { break; }
@@ -57,7 +58,25 @@ fn run(terminal: &mut DefaultTerminal) -> io::Result<()> {
                     }
                     continue;
                 }
+                if let Some(index) = pending_delete {
+                    if key.kind == KeyEventKind::Press {
+                        match key.code {
+                            KeyCode::Char('y') => {
+                                lines.remove(index);
+                                storage::save(date, &lines)?;
+                                state.select(lines.len().checked_sub(1).map(|last| index.min(last)));
+                                pending_delete = None;
+                            }
+                            KeyCode::Char('n') | KeyCode::Esc => pending_delete = None,
+                            _ => {}
+                        }
+                    }
+                    continue;
+                }
                 match key.code {
+                    KeyCode::Char('d') if key.kind == KeyEventKind::Press => {
+                        pending_delete = state.selected();
+                    }
                     KeyCode::Char('q') => break,
                     KeyCode::Char('a') => {
                         insert_at = state.selected().map_or(lines.len(), |i| i + 1);
@@ -88,7 +107,7 @@ fn run(terminal: &mut DefaultTerminal) -> io::Result<()> {
     Ok(())
 }
 
-fn draw(f: &mut Frame, date: String, lines: &[String], state: &mut ListState, draft: Option<&str>, edit: Option<usize>, insert_at: usize) {
+fn draw(f: &mut Frame, date: String, lines: &[String], state: &mut ListState, draft: Option<&str>, edit: Option<usize>, insert_at: usize, confirming_delete: bool) {
     let [header, body, footer] = Layout::vertical([Constraint::Length(1), Constraint::Min(0), Constraint::Length(1)]).areas(f.area());
     f.render_widget(Paragraph::new(format!("BUJOLITE  /  {date}")).style(Style::default().fg(Color::Green).add_modifier(Modifier::BOLD)), header);
     let mut items: Vec<ListItem> = lines.iter().map(|s| {
@@ -108,5 +127,12 @@ fn draw(f: &mut Frame, date: String, lines: &[String], state: &mut ListState, dr
     } else {
         f.render_stateful_widget(list, body, state);
     }
-    f.render_widget(Paragraph::new(if draft.is_some() { "Enter save • Esc cancel • Backspace erase" } else { "a add  e edit  Space done  ↑↓ select  ←→ date  t today  q quit" }).style(Style::default().add_modifier(Modifier::DIM)), footer);
+    let help = if confirming_delete {
+        "Delete selected entry?  y yes  n cancel"
+    } else if draft.is_some() {
+        "Enter save • Esc cancel • Backspace erase"
+    } else {
+        "a add  e edit  d delete  Space done  ↑↓ select  ←→ date  t today  q quit"
+    };
+    f.render_widget(Paragraph::new(help).style(Style::default().add_modifier(Modifier::DIM)), footer);
 }

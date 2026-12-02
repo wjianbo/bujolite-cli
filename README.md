@@ -15,7 +15,7 @@ cargo install --path .
 bujo
 ```
 
-Press **a** to add a line, **Enter** to save and continue, **Esc** to cancel. Use **e** to edit a selected entry, **Space** to toggle a task, **Up/Down** to select, **Left/Right** to change date, **t** to return to today, **q** to quit. Entries are saved immediately on submission.
+Press **a** to add a line, **Enter** to save and continue, **Esc** to cancel. Use **e** to edit a selected entry, **d** to delete it (**y** to confirm, **n** or **Esc** to cancel), **Space** to toggle a task, **Up/Down** to select, **Left/Right** to change date, **t** to return to today, **q** to quit. Entries are saved immediately on submission.
 
 ## File format
 
