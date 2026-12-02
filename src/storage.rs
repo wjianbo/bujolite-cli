@@ -1,11 +1,14 @@
 use std::{fs, io::{self, Write}, path::PathBuf};
 use chrono::NaiveDate;
 
-fn path(date: NaiveDate) -> io::Result<PathBuf> {
-    let root = std::env::var_os("BUJOLITE_DIR").map(PathBuf::from)
+pub fn root() -> io::Result<PathBuf> {
+    std::env::var_os("BUJOLITE_DIR").map(PathBuf::from)
         .or_else(|| dirs::data_local_dir().map(|p| p.join("bujolite").join("journal")))
-        .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "Set BUJOLITE_DIR"))?;
-    Ok(root.join(format!("{date}.txt")))
+        .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "Set BUJOLITE_DIR"))
+}
+
+fn path(date: NaiveDate) -> io::Result<PathBuf> {
+    Ok(root()?.join(format!("{date}.txt")))
 }
 
 pub fn load(date: NaiveDate) -> io::Result<Vec<String>> {
