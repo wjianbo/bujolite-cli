@@ -31,6 +31,17 @@ o Tennis practice
 
 Set BUJOLITE_DIR to choose the journal folder. Otherwise the platform-local data directory under bujolite/journal is used. Do not run multiple writers against the same journal simultaneously.
 
+## Scriptable commands
+
+```sh
+bujo path
+bujo add -- ". Read a book"
+bujo add --date 2026-12-03 -- "- 中文 日本語"
+bujo list --date 2026-12-03 --json
+```
+
+Dates default to local today. Pass one entry after `--`; markers are stored as supplied. Add exits successfully only after saving; list prints a JSON array. Both use the existing journal lock, so quit the TUI before calling them. See [shared journal format](docs/shared-journal.md).
+
 ## GitHub sync
 
 Create a **separate private GitHub data repository** and initialize it with a README. Create a fine-grained personal access token restricted to that repository, with **Contents: Read and write**. Use the same repository on mobile and CLI. Journal files are stored as `journal/YYYY-MM-DD.txt` on its default branch.
