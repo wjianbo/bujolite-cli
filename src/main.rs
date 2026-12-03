@@ -1,5 +1,6 @@
 mod journal;
 mod storage;
+mod commands;
 
 use std::io;
 use chrono::{Local, Days};
@@ -8,11 +9,17 @@ use ratatui::crossterm::event::{self, Event, KeyCode, KeyEventKind, KeyModifiers
 use unicode_segmentation::UnicodeSegmentation;
 
 fn main() -> io::Result<()> {
-    if std::env::args().any(|a| a == "--help" || a == "-h") {
-        println!("BujoLite CLI\nUsage: bujo [sync]\nBUJOLITE_DIR sets the journal directory.");
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    if matches!(args.first().map(String::as_str), Some("--help" | "-h")) {
+        println!("BujoLite CLI\nUsage: bujo [sync | path | add [--date YYYY-MM-DD] -- TEXT | list [--date YYYY-MM-DD] --json]\nBUJOLITE_DIR sets the journal directory.");
         return Ok(());
     }
     let root = storage::root()?;
+    let command = commands::parse(&args)?;
+    if matches!(&command, commands::Command::Path) {
+        println!("{}", root.display());
+        return Ok(());
+    }
     std::fs::create_dir_all(&root)?;
     let lock = std::fs::OpenOptions::new()
         .write(true)
@@ -22,7 +29,7 @@ fn main() -> io::Result<()> {
     lock.try_lock().map_err(|error| {
         io::Error::other(format!("Unable to lock the journal: {error}"))
     })?;
-    if std::env::args().nth(1).as_deref() == Some("sync") {
+    if matches!(&command, commands::Command::Sync) {
         let status = std::process::Command::new("node")
             .arg("-e")
             .arg(concat!(
@@ -36,6 +43,7 @@ fn main() -> io::Result<()> {
         drop(lock);
         std::process::exit(status.code().unwrap_or(1));
     }
+    if commands::execute(command)? { return Ok(()); }
     let mut terminal = ratatui::try_init()?;
     let result = run(&mut terminal);
     ratatui::restore();
