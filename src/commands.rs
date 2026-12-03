@@ -1,0 +1,69 @@
+use crate::storage;
+use chrono::{Local, NaiveDate};
+use std::io;
+
+#[derive(Debug, PartialEq)]
+pub enum Command {
+    Tui, Sync, Path,
+    Add(NaiveDate, String),
+    List(NaiveDate),
+}
+
+fn invalid(message: &str) -> io::Error {
+    io::Error::new(io::ErrorKind::InvalidInput, message)
+}
+
+pub fn parse(args: &[String]) -> io::Result<Command> {
+    let Some(first) = args.first().map(String::as_str) else { return Ok(Command::Tui); };
+    match first {
+        "sync" if args.len() == 1 => return Ok(Command::Sync),
+        "path" if args.len() == 1 => return Ok(Command::Path),
+        "add" | "list" => (),
+        _ => return Err(invalid("Unknown command or arguments; see bujo --help")),
+    }
+    let mut rest = &args[1..];
+    let mut date = Local::now().date_naive();
+    if rest.first().map(String::as_str) == Some("--date") {
+        let value = rest.get(1).ok_or_else(|| invalid("Missing date"))?;
+        date = NaiveDate::parse_from_str(value, "%Y-%m-%d").map_err(|_| invalid("Expected YYYY-MM-DD"))?;
+        if date.format("%Y-%m-%d").to_string() != *value || value.len() != 10 {
+            return Err(invalid("Expected YYYY-MM-DD"));
+        }
+        rest = &rest[2..];
+    }
+    match (first, rest) {
+        ("add", [separator, text]) if separator == "--" => {
+            let value = text.trim_end();
+            if text.contains(['\r', '\n', '\0']) || value.trim().is_empty() ||
+                [".", "x", "o", "-", "*", "<", ">"].contains(&value.trim()) {
+                return Err(invalid("Expected one nonempty entry, not a bare marker"));
+            }
+            Ok(Command::Add(date, value.to_owned()))
+        }
+        ("list", [flag]) if flag == "--json" => Ok(Command::List(date)),
+        _ => Err(invalid("See bujo --help")),
+    }
+}
+
+// Called while main holds the journal lock.
+pub fn execute(command: Command) -> io::Result<bool> {
+    match command {
+        Command::Add(date, text) => {
+            let mut lines = storage::load(date)?;
+            lines.push(text);
+            storage::save(date, &lines)?;
+            Ok(true)
+        }
+        Command::List(date) => {
+            let lines = storage::load(date)?;
+            let stdout = io::stdout();
+            let mut out = stdout.lock();
+            serde_json::to_writer(&mut out, &lines).map_err(io::Error::other)?;
+            use std::io::Write;
+            writeln!(out)?;
+            Ok(true)
+        }
+        Command::Tui => Ok(false),
+        _ => Err(invalid("Command must be handled before execution")),
+    }
+}
