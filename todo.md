@@ -10,7 +10,7 @@ This is the sole development task list. Other documents record contracts and val
 - [x] Add strict Rust/JS/TUI CI checks and Linux ARM64 test artifact job.
 - [ ] Verify ARM64 preview on physical DevTerm, terminal fonts, CJK IME input and long-line wrapping.
 - [ ] Integrate DevTerm Toolkit Bujo mode through CLI; verify save-before-print and print-failure behavior while preserving plain typewriter mode.
-- [x] Run live mobile/CLI sync and real SSH authentication against disposable private repositories; verify isolated Simulator UI/Unicode round trips. Physical DevTerm and native credential-restart limits are recorded in REPORT.md.
+- [x] Run live mobile/CLI sync and real SSH authentication against disposable private repositories; verify isolated Simulator UI/Unicode round trips. Normal-build Simulator credential restart recovery also passed; physical DevTerm remains unverified in REPORT.md.
 - [ ] Evaluate CLI Monthly Log and Collections editing/lifecycle UI; currently sync-only.
 - [ ] Evaluate CLI conflict-resolution UI; preserve current file-level conflict reporting and manual resolution.
 - [ ] Design a separately reviewed remote flat-path migration with backup; current sync refuses legacy remote paths.
