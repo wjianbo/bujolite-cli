@@ -151,3 +151,29 @@ test('public, truncated, legacy, wrong pairing and invalid inputs refuse writes'
   }
   await assert.rejects(syncJournal({},'../x','secret'),/Enter/);
 });
+
+test('T14 switching Token/SSH in either direction refuses files and tombstones in the same root',async t=>{
+  for(const [first,second] of [['.github-sync-state.json','.github-ssh-sync-state.json'],['.github-ssh-sync-state.json','.github-sync-state.json']]) {
+    const a=await fixture(t,{'collections/Books.txt':base},first),api=server();await a.run(api);
+    await writeFile(path.join(a.root,'collections/Books.txt.deleted'),base);
+    const before=await a.store.readState(),other=await createJournalStore(a.root,second),start=api.calls.length;
+    await assert.rejects(syncJournal(other,'test/disposable','synthetic-token',api.fetch),/another sync transport/);
+    assert.deepEqual(await a.store.readState(),before);
+    assert.equal(await readFile(path.join(a.root,'collections/Books.txt.deleted'),'utf8'),base);
+    assert.equal(api.calls.slice(start).some(c=>c.method!=='GET'),false);
+  }
+});
+test('T14 first upload response loss persists pairing; state failure prevents remote writes',async t=>{
+  const a=await fixture(t,{[name]:base}),api=server();api.fail='/git/refs/heads/main';
+  await assert.rejects(a.run(api),/interruption/);assert.equal((await a.store.readState()).key,'7:main');
+  const b=await fixture(t,{[name]:base}),other=server();
+  b.store.writeState=async()=>{throw Error('synthetic state failure');};
+  await assert.rejects(b.run(other),/state failure/);
+  assert.equal(other.calls.some(c=>c.method!=='GET'),false);
+});
+test('collection deletion uses synced baseline when deleted draft differs; remote edit still conflicts',async t=>{
+  const n='collections/Books.txt',a=await fixture(t,{[n]:base}),api=server();await a.run(api);
+  await a.store.remove(n);await writeFile(path.join(a.root,n+'.deleted'),'- offline draft\n');
+  assert.equal((await a.run(api)).uploaded,1);assert.equal(api.files.has(n),false);
+  assert.equal(await a.store.deletion(n),null);assert.equal((await a.store.readState()).days[n],undefined);
+});

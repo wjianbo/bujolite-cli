@@ -53,7 +53,7 @@ async function createJournalStore(root, metadata = '.github-sync-state.json') {
       }
       for (const file of await entries(path.join(root, 'collections'))) {
         if (!file.isFile()) continue;
-        const name = 'collections/' + file.name.replace(/\.deleted$/, '');
+        const name = 'collections/' + file.name.replace(/\.(deleted|renamed)$/, '');
         if (collection(name)) names.push(name);
       }
       return [...new Set(names)];
@@ -61,12 +61,22 @@ async function createJournalStore(root, metadata = '.github-sync-state.json') {
     read: name => readFile(physical(name)),
     write: (name, text) => writeFile(physical(name), text),
     remove: name => fs.rm(physical(name), {force: true}),
+    renameTarget: name => readFile(physical(name) + '.renamed'),
     async deletion(name) {
       const text = await readFile(physical(name) + '.deleted');
       return text === null ? null : normalized(text);
     },
-    clearDeletion: name => fs.rm(physical(name) + '.deleted', {force: true}),
+    async clearDeletion(name) {
+      await fs.rm(physical(name) + '.renamed', {force: true});
+      await fs.rm(physical(name) + '.deleted', {force: true});
+    },
     async readState() {
+      // Transport identities differ. A root must not silently establish a second
+      // history that can upload another repository's files or deletion intent.
+      const alternate = metadata === '.github-sync-state.json'
+        ? '.github-ssh-sync-state.json' : '.github-sync-state.json';
+      if (await readFile(path.join(root, alternate)) !== null)
+        throw new Error('This journal is paired with another sync transport. Use a fresh BUJOLITE_DIR.');
       const text = await readFile(path.join(root, metadata));
       return text === null ? null : JSON.parse(text);
     },

@@ -16,3 +16,4 @@ This is the sole development task list. Other documents record contracts and val
 - [ ] Design a separately reviewed remote flat-path migration with backup; current sync refuses legacy remote paths.
 - [ ] Evaluate a verified local migration fallback for filesystems without hard-link support.
 - [ ] Evaluate printing support.
+- [x] Regress current mobile/CLI adapters with synthetic integration fixtures; align PR #8 collection safety, persist first-sync pairing and block cross-transport root reuse. See docs/cross-client-validation.md; live authentication remains unverified.

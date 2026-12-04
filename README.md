@@ -104,3 +104,7 @@ Tests use disposable directories, a simulated private GitHub API and a temporary
 Experimental MVP. Terminal fonts and external IMEs determine CJK display and input; native Rime integration, wrapping long entries, and printing are not implemented yet.
 
 MIT licensed.
+
+### Safe repository and transport changes
+
+A local root stays paired with its original repository and branch, including after an interrupted first sync. Use a fresh temporary `BUJOLITE_DIR` for a different test repository. Token and SSH maintain different identities: switching transports in the same root is refused, even for the same URL owner/name. Preserve both sync state and deletion/rename markers; deleting metadata is not a safe reset. The private repository clone is not a CLI data directory. See [cross-client validation](docs/cross-client-validation.md).

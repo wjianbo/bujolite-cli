@@ -65,6 +65,8 @@ async function syncWithRepository(store, request, resolution = null) {
   const key = repo.id + ':' + repo.default_branch;
   if (old && old.key !== key) throw new Error('This journal is already paired with another repository or branch.');
   const baseline = old?.days ?? {};
+  // Persist pairing before any upload/download, including a lost first-sync response.
+  if (!old) await store.writeState({key, days: baseline});
   const days = {...baseline};
   const files = new Set([...(await store.list()).filter(isFile), ...remote.keys(), ...Object.keys(baseline).filter(isFile)]);
   const uploads = [];
@@ -72,18 +74,61 @@ async function syncWithRepository(store, request, resolution = null) {
   const conflicts = [];
   const details = [];
   let resolved = false;
+  const snapshots = new Map();
+  const renameTargets = new Map();
+  if (store.renameTarget) for (const name of files) {
+    const target = await store.renameTarget(name);
+    if (target !== null) renameTargets.set(name, target);
+  }
+  const renameDestinations = new Set(renameTargets.values());
+  const blockedRenames = new Set();
+  for (const [name, target] of renameTargets) {
+    // An occupied remote target is unsafe for an automatic rename, even when empty
+    // or byte-identical. Never delete the source until the target is safe.
+    if (!isCollection(target) || await store.read(target) === null ||
+        (remote.has(name) && remote.has(target))) {
+      blockedRenames.add(name);
+      blockedRenames.add(target);
+    }
+  }
+  async function assertLocalSnapshots() {
+    for (const [name, snapshot] of snapshots) {
+      if (await store.read(name) !== snapshot.stored ||
+          (store.deletion && await store.deletion(name) !== snapshot.deletion) ||
+          (store.renameTarget && await store.renameTarget(name) !== snapshot.target)) {
+        throw new Error('Local file changed. Sync again.');
+      }
+    }
+  }
 
   for (const name of [...files].sort()) {
     const stored = await store.read(name);
     const local = stored === null ? null : normalize(stored);
+    const deletion = store.deletion ? await store.deletion(name) : null;
+    const target = store.renameTarget ? await store.renameTarget(name) : null;
+    snapshots.set(name, {stored, deletion, target});
     const sha = remote.get(name);
     const base = baseline[name];
     const upstream = sha === undefined ? null : sha === base?.sha ? base.text :
       normalize(await request('/git/blobs/' + sha, 'GET', undefined, true));
 
+    const conflict = () => {
+      conflicts.push(name);
+      details.push({name,local,remote:upstream,remoteSha:sha??null,base:base?.text??null});
+    };
+    if (blockedRenames.has(name)) {
+      // Keeping the source explicitly cancels the pending rename. Resolve the
+      // destination separately afterwards; never confirm a blind source delete.
+      if (!(renameTargets.has(name) && resolution?.name === name && resolution.text !== null)) {
+        if (resolution?.name === name) throw new Error('Rename target is unsafe. Keep the source file before resolving the target.');
+        conflict();
+        continue;
+      }
+    }
     if(resolution && resolution.name===name){
       if(local!==resolution.local || upstream!==resolution.remote || (sha??null)!==resolution.remoteSha)throw new Error('Conflict changed. Sync again before resolving.');
-      const text=normalize(resolution.text);
+      const text=resolution.text === null ? null : normalize(resolution.text);
+      if (text === null && (!isCollection(name) || !store.remove)) throw new Error('Only collections support explicit deletion.');
       if(await store.read(name)!==stored)throw new Error('Local file changed. Sync again.');
       if(text!==upstream)uploads.push({name,text});
       if(text!==local)downloads.push({name,stored,text,sha:text===upstream?sha:null});
@@ -92,20 +137,26 @@ async function syncWithRepository(store, request, resolution = null) {
     }
     if (local === upstream) {
       if (sha !== undefined) days[name] = {sha, text: upstream};
+      else if (isCollection(name)) delete days[name];
       continue;
     }
     // Explicit collection deletion, or a remote deletion of an unchanged synced collection.
-    if (isCollection(name) && store.remove && local === null && upstream !== null && store.deletion && await store.deletion(name) === upstream) {
+    if (isCollection(name) && store.remove && local === null && upstream !== null && deletion !== null && base && base.text === upstream) {
       uploads.push({name,text:null});
       continue;
     }
-    if (isCollection(name) && store.remove && upstream === null && base && local === base.text) {
+    if (isCollection(name) && store.remove && upstream === null && base && local === base.text && deletion === null && !renameDestinations.has(name)) {
       downloads.push({name,stored,text:null,sha:null});
       continue;
     }
-    if (isCollection(name) && local === null && upstream !== null && store.deletion && (await store.deletion(name)) !== null) {
+    if (isCollection(name) && local === null && upstream !== null && deletion !== null) {
       conflicts.push(name);
       details.push({name,local,remote:upstream,remoteSha:sha??null,base:base?.text??null});
+      continue;
+    }
+    // A live file with deletion or rename intent is an explicit creation/recreation.
+    if (isCollection(name) && local !== null && (deletion !== null || renameDestinations.has(name)) && upstream === null) {
+      uploads.push({name, text: local});
       continue;
     }
     // Missing files are never interpreted as requests to delete journal history.
@@ -133,7 +184,9 @@ async function syncWithRepository(store, request, resolution = null) {
   }
   if(resolution&&!resolved)throw new Error('Conflict no longer exists. Sync again.');
 
+  let expectedHead = parent;
   if (uploads.length) {
+    await assertLocalSnapshots();
     const nextTree = await request('/git/trees', 'POST', {
       base_tree: commit.tree.sha,
       tree: uploads.map(({name, text}) => ({
@@ -143,14 +196,23 @@ async function syncWithRepository(store, request, resolution = null) {
     const next = await request('/git/commits', 'POST', {
       message: 'Sync BujoLite journal', tree: nextTree.sha, parents: [parent],
     });
+    await assertLocalSnapshots();
     await request('/git/refs/heads/' + branch, 'PATCH', {sha: next.sha, force: false});
+    expectedHead = next.sha;
     for (const {name, text} of uploads) { if(text===null) delete days[name]; else days[name] = {sha: null, text}; }
   }
 
+  // Downloads (including removals) must still describe the current remote head.
+  // A remote edit immediately after our own upload must also stop removals.
+  if (downloads.length) {
+    const latest = await request('/git/ref/heads/' + branch);
+    if (latest.object.sha !== expectedHead) throw new Error('Remote changed. Sync again.');
+  }
   for (const {name, stored, text, sha} of downloads) {
     if (await store.read(name) !== stored) {
-      delete days[name];
+      if (!isCollection(name)) delete days[name];
       conflicts.push(name);
+      details.push({name,local:await store.read(name),remote:text,remoteSha:sha??null,base:baseline[name]?.text??null});
       continue;
     }
     if(text===null) { await store.remove(name); delete days[name]; }
