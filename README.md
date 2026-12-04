@@ -57,7 +57,7 @@ export BUJOLITE_GITHUB_SSH=git@github.com:OWNER/PRIVATE-JOURNAL.git
 bujo sync
 ```
 
-You can add the export to `~/.bashrc`. CLI SSH mode needs Git and takes precedence when the variable is set. Mobile still uses a token. SSH and API keep separate local sync history, so review any conflicting days on the first run after switching methods.
+CLI SSH mode needs Git and takes precedence when the variable is set. Mobile still uses a token. Use separate local roots for SSH and API: switching transports in a paired root is refused. For acceptance testing, keep environment exports in the disposable test shell instead of adding them to `~/.bashrc`.
 
 ### DevTerm with a token
 
@@ -84,6 +84,8 @@ BUJOLITE_DIR=/path/to/disposable-journal ./bujo-linux-arm64
 ```
 
 Cargo is not required on DevTerm. Daily editing is standalone; sync additionally needs Node.js 22+, and SSH mode needs Git and configured credentials. For DevTerm Toolkit, use the same `BUJOLITE_DIR` and the scriptable commands; actual Toolkit/printer integration and hardware CJK rendering remain future work. This build targets ARM64, not 32-bit ARM or RISC-V DevTerm models.
+
+The pinned 3a2a2c7 binary, authenticated download link, checksums, complete Cargo-free installation commands and device checklist are in [device acceptance](https://github.com/wjianbo/bujolite-test-data/blob/main/DEVICE-ACCEPTANCE.md). Use a new temporary data root, never a data-repository clone or the existing default journal directory. This preparation does not certify physical DevTerm behavior.
 
 ## Validation
 

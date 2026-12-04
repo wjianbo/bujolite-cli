@@ -9,6 +9,7 @@ This is the sole development task list. Other documents record contracts and val
 - [x] Regress R01–R15 using temporary data, including mobile engine fixtures, private API simulation and real Git with simulated SSH.
 - [x] Add strict Rust/JS/TUI CI checks and Linux ARM64 test artifact job.
 - [ ] Verify ARM64 preview on physical DevTerm, terminal fonts, CJK IME input and long-line wrapping.
+- [x] Reuse the passing 3a2a2c7 ARM64 push-CI binary, verify ZIP/binary checksums and static AArch64 format, and document Cargo-free isolated installation; physical execution remains unverified. See bujolite-test-data/DEVICE-ACCEPTANCE.md.
 - [ ] Integrate DevTerm Toolkit Bujo mode through CLI; verify save-before-print and print-failure behavior while preserving plain typewriter mode.
 - [x] Run live mobile/CLI sync and real SSH authentication against disposable private repositories; verify isolated Simulator UI/Unicode round trips. Normal-build Simulator credential restart recovery also passed; physical DevTerm remains unverified in REPORT.md.
 - [ ] Evaluate CLI Monthly Log and Collections editing/lifecycle UI; currently sync-only.
