@@ -1,5 +1,11 @@
 pub fn display(line: &str) -> String {
-    for (prefix, symbol) in [(". ", "• "), ("x ", "× "), ("o ", "○ "), ("- ", "– "), ("* ", "★ ")] {
+    for (prefix, symbol) in [
+        (". ", "• "),
+        ("x ", "× "),
+        ("o ", "○ "),
+        ("- ", "– "),
+        ("* ", "★ "),
+    ] {
         if let Some(body) = line.strip_prefix(prefix) {
             return format!("{symbol}{body}");
         }
@@ -17,9 +23,12 @@ pub fn toggle(line: &str) -> Option<String> {
 
 pub fn continuation(line: &str) -> String {
     match line.as_bytes().get(..2) {
-        Some(b"o ") => "o ", Some(b"- ") => "- ", Some(b"* ") => "* ",
+        Some(b"o ") => "o ",
+        Some(b"- ") => "- ",
+        Some(b"* ") => "* ",
         _ => ". ",
-    }.to_owned()
+    }
+    .to_owned()
 }
 
 #[cfg(test)]

@@ -1,31 +1,52 @@
-# Shared journal format v1
+# Shared journal contract
 
-This contract preserves the existing mobile and CLI text format on the github-journal-sync branches. DevTerm is an optional frontend, not a second storage engine.
+Verified against `wjianbo/bujolite` main at `d128585bf05364f8ba64eb3e60ce0c6ca3dcba65` on 2026-12-04. The mobile protocol is unchanged. CLI and DevTerm are frontends for the same text store.
 
-## Storage
+## Format and paths
 
-- Local journal root: `BUJOLITE_DIR` on CLI; otherwise platform local data directory `bujolite/journal` (typically `~/.local/share/bujolite/journal` on Linux). Mobile uses its sandbox `journal/` directory.
-- One UTF-8 text file per local calendar day: `YYYY-MM-DD.txt`. Remote paths are `journal/YYYY-MM-DD.txt` in a separate private repository.
-- One entry per physical line. Writers emit LF, including a final LF for nonempty days; readers accept CRLF. No BOM. Empty day is an empty file, not a removed file. Blank lines are not entries; preserve existing nonblank unmarked lines. No persistent entry IDs or timestamps in v1; order is significant.
-- Markers followed by ASCII space: `. ` task, `x ` completed, `o ` event, `- ` note, `* ` important, `> ` migrated, `< ` scheduled. Preserve unknown or unmarked text; glyphs are display-only. Do not write marker-only entries or embedded CR/LF.
+The current format is UTF-8 **TXT**, not Markdown. No `.md` conversion or new entry schema is introduced. Writers emit LF and a final newline for nonempty files; readers accept CRLF. Blank lines are not entries. Unmarked text, unknown markers and Chinese/Japanese/English content are preserved. There are no persistent entry IDs or timestamps; order is significant.
 
-## Proposed CLI integration (not implemented by this document)
+| Log | CLI path relative to `BUJOLITE_DIR` | Private GitHub repository path |
+| --- | --- | --- |
+| Daily | `YYYY/MM/DD.txt` | `journal/YYYY/MM/DD.txt` |
+| Monthly | `YYYY/MM/monthly.txt` | `journal/YYYY/MM/monthly.txt` |
+| Collection | `collections/Books.txt` | `collections/Books.txt` |
 
-- `bujo path`: print resolved local root.
-- `bujo add --date YYYY-MM-DD -- TEXT`: append one entry, using the same journal lock and atomic save as TUI. Date defaults to local today. Success only after persistence; nonzero exit on failure. Pass text as an argv element, never via shell interpolation.
-- `bujo list --date YYYY-MM-DD --json`: return an ordered JSON array of entry strings; no terminal UI. Date defaults to local today.
-- DevTerm Bujo mode calls CLI for persistence before printing; plain typewriter mode retains its existing independent log. Do not append the same entry to both stores. If persistence fails, keep the draft and do not print. If printing fails after persistence, report that the entry is saved; do not automatically append again.
-- Existing typewriter logs are not silently imported or removed. Explicit migration and backup are separate work.
+Mobile stores these local paths inside its sandbox's `journal/` directory. CLI defaults to the platform-local data directory under `bujolite/journal` (usually `~/.local/share/bujolite/journal` on Linux).
 
-## Concurrency and sync
+Daily/collection markers followed by ASCII space: `. ` task, `x ` completed, `o ` event, `- ` note, `* ` important, `> ` migrated, `< ` scheduled. Glyphs are display-only. CLI Space toggles `. ` and `x ` only; other states remain text. Monthly lines prepend a two-digit day or `--`, e.g. `04 o Appointment` or `-- . Read a book`. Collection names follow mobile's `[a-zA-Z0-9][a-zA-Z0-9 _-]{0,79}` restriction; contents can be Unicode.
 
-Use the existing `.bujolite.lock` for all CLI access, including sync. A running TUI may prevent another writer from acquiring the lock; report the failure rather than bypassing it. Sync uses the existing private-repository protocol; do not introduce a second sync engine. Concurrent append merge and conflicting edits follow existing sync behavior; overlapping edits require manual resolution. Preserve empty files to propagate clearing a day. Do not claim per-entry conflict resolution or stable IDs.
+CLI TUI and add/list edit daily logs. Sync transfers daily, monthly and collection files. Monthly/collection editing and collection lifecycle commands are not implemented in CLI; track future work only in [todo.md](../todo.md).
 
-## Acceptance tests for subsequent implementation
+## Migration and persistence
 
-- Unicode Chinese/Japanese and all markers round-trip across mobile, CLI and DevTerm.
-- Explicit date and default local date, custom root and default root.
-- Reject empty, marker-only and multiline input without changing existing files.
-- Lock contention, failed save and failed print do not silently lose or duplicate entries.
-- Existing daily files remain readable without migration; normal typewriter mode remains unchanged.
-- Test append, edit, toggle, delete/empty day and overlapping edits across devices with a disposable private test repository before using real data.
+Daily access migrates a local flat `YYYY-MM-DD.txt` to its nested path. Sync also migrates flat monthly `YYYY-MM.txt` files. Migration publishes a hard link without replacing an existing destination, compares bytes before removing the source in the Node adapter, and accepts an already identical destination. Conflicting destinations fail and retain both versions. Repeating migration is safe. Filesystems without hard-link support fail with the source retained; a portable copy fallback remains future work.
+
+Rust daily saves and Node downloads/state saves use a temporary file in the destination filesystem and rename it into place. An empty log is an empty file and can sync; missing daily/monthly files are not deletion requests. Existing remote flat `journal/YYYY-MM-DD.txt` or `journal/YYYY-MM.txt` paths cause an explicit error before upload/download. Remote repository migration requires separate review and backup; this integration never migrates a remote repository automatically.
+
+## Commands and DevTerm integration boundary
+
+- `bujo path` prints the resolved local root.
+- `bujo add [--date YYYY-MM-DD] -- TEXT` appends exactly one nonempty entry; date defaults to local today. It succeeds only after persistence. Reject embedded CR/LF/NUL and bare markers.
+- `bujo list [--date YYYY-MM-DD] --json` returns an ordered JSON string array.
+- `bujo sync` uses Node.js 22+ and optional Git/SSH. A single embedded sync engine handles both transports.
+
+All reads/writes/migrations and sync acquire `.bujolite.lock` through the CLI. `path` only reports the path. A running TUI may block another command; quit it first. Direct external writers do not honor this lock automatically.
+
+Set the same `BUJOLITE_DIR` in the CLI and DevTerm Toolkit. Toolkit should call the CLI with separate argv elements, save before printing, and keep drafts on save failure. If printing fails after saving, report saved status and do not append again. Plain typewriter logs remain independent; they are not silently imported. Actual Toolkit wiring, printer behavior and DevTerm hardware validation remain unverified.
+
+## Sync and conflict behavior
+
+Token mode requires an initialized private GitHub repository, default branch, and Contents read/write permission. API visibility, truncated trees, unsupported blob modes and repository/branch pairing are checked. Authentication lives in environment variables, never the sync state. SSH accepts `git@github.com:owner/repository.git`, uses installed Git, an existing key/known-host entry and Git author identity, and disables interactive authentication. SSH cannot establish repository visibility; verify privacy before configuring it.
+
+Both transports use the same mobile-compatible three-way merge and non-forced ref update. Local state is `{key, days: {logicalName: {sha, text}}}`; logical daily/monthly names remain flat within metadata only. Token state is `.github-sync-state.json`; SSH uses `.github-ssh-sync-state.json` with a transport-specific repository key. Switching transport establishes separate history and may report first-sync conflicts.
+
+Independent dates transfer separately. Independent appends to a previously synced log merge; overlapping edits and deletion-versus-edit conflicts retain local and remote versions and return exit code 2. CLI reports names; compare both files and put the chosen/combined text in both copies, then sync again. There is no CLI conflict editor. Missing daily files are restored from remote; missing remote history is reported as a conflict. Empty files propagate explicit clearing.
+
+Collections follow mobile's deletion tombstone protocol: `collections/NAME.txt.deleted` contains the prior content. An unchanged remote collection can then be deleted; an edited remote conflicts. Remote collection deletion removes an unchanged local collection. Normal missing files never imply intentional local deletion. SSH removes index entries for explicit collection deletions. This preserves the mobile lifecycle without adding CLI lifecycle commands.
+
+Failed network requests or rejected ref updates leave local downloads and baseline uncommitted. Retry against the current remote; never force a push. Downloads recheck local contents before replacing them. Conflicts are file-level; v1 does not promise per-entry merge semantics or hardware/client UI validation.
+
+## Regression evidence
+
+See [branch-integration-validation.md](branch-integration-validation.md) for the R01–R15 matrix, source commits, commands, build evidence and remaining limitations. Only synthetic fixtures and temporary repositories are used by automated tests.

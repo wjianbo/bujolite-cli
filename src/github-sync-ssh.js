@@ -2,6 +2,9 @@ const {execFileSync} = require('node:child_process');
 const {tmpdir} = require('node:os');
 
 async function syncOverSsh(store, remote) {
+  const fs = require('node:fs/promises');
+  const path = require('node:path');
+  const merge = typeof syncWithRepository === 'function' ? syncWithRepository : require('./github-sync').syncWithRepository;
   const match = /^git@github\.com:([a-z\d-]+\/[a-z\d_.-]+)\.git$/i.exec(remote);
   if (!match || /\/\.{1,2}$/.test(match[1])) {
     throw new Error('Use git@github.com:owner/private-journal.git for SSH sync.');
@@ -9,6 +12,7 @@ async function syncOverSsh(store, remote) {
   const directory = await fs.mkdtemp(path.join(tmpdir(), 'bujolite-git-'));
   function git(...args) {
     return execFileSync('git', args, {
+      env: {...process.env, GIT_TERMINAL_PROMPT: '0', GIT_SSH_COMMAND: (process.env.GIT_SSH_COMMAND || 'ssh') + ' -oBatchMode=yes'},
       cwd: directory, encoding: 'utf8', maxBuffer: 16 * 1024 * 1024,
       stdio: ['ignore', 'pipe', 'pipe'],
     });
@@ -20,7 +24,7 @@ async function syncOverSsh(store, remote) {
     git('read-tree', parent);
 
     // Adapt the Git object operations used by the shared journal merge.
-    return await syncWithRepository(store, async (endpoint = '', method = 'GET', body) => {
+    return await merge(store, async (endpoint = '', method = 'GET', body) => {
       if (!endpoint) {
         // SSH does not expose repository visibility. The user configures a private repo.
         return {id: 'ssh:' + match[1].toLowerCase(), default_branch: branch, visibility: 'private'};
@@ -37,6 +41,10 @@ async function syncOverSsh(store, remote) {
       if (endpoint.startsWith('/git/blobs/')) return git('cat-file', 'blob', endpoint.split('/').pop());
       if (endpoint === '/git/trees') {
         for (const item of body.tree) {
+          if (item.sha === null) {
+            git('update-index', '--force-remove', '--', item.path);
+            continue;
+          }
           const pending = path.join(directory, 'journal-entry');
           await fs.writeFile(pending, item.content);
           const sha = git('hash-object', '-w', '--', pending).trim();
@@ -60,3 +68,5 @@ async function syncOverSsh(store, remote) {
     await fs.rm(directory, {recursive: true, force: true});
   }
 }
+
+module.exports.syncOverSsh = syncOverSsh;

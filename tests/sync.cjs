@@ -1,0 +1,153 @@
+const {test} = require('node:test');
+const assert = require('node:assert/strict');
+const {createHash} = require('node:crypto');
+const {mkdtemp, readFile, writeFile, mkdir, rm} = require('node:fs/promises');
+const {tmpdir} = require('node:os');
+const path = require('node:path');
+const {syncJournal} = require('../src/github-sync');
+const {createJournalStore} = require('../src/github-sync-store');
+const mobile = require('./fixtures/mobile-github-sync.cjs');
+const name = '2026-12-04.txt';
+const base = '. base\n';
+const hash = text => createHash('sha256').update(text).digest('hex');
+const physical = name => name.startsWith('collections/') ? name : 'journal/' + name.slice(0,-4).replaceAll('-', '/') .replace(/^(\d{4}\/\d{2})$/, '$1/monthly') + '.txt';
+function server(initial = {}) {
+  let files = new Map(Object.entries(initial).map(([n,t]) => [physical(n),t])), head = 0;
+  const blobs = new Map(), trees = new Map(), calls = [];
+  const api = {calls, files, fail: null, public: false, truncated: false};
+  api.fetch = async (url, options) => {
+    const route = url.replace('https://api.github.com/repos/test/disposable', '');
+    const body = options.body && JSON.parse(options.body);
+    calls.push({route, ...options, body});
+    if (api.fail === route) throw Error('synthetic network interruption');
+    let result;
+    if (!route) result = {id:7, visibility:api.public?'public':'private', default_branch:'main'};
+    else if (route === '/git/ref/heads/main') result = {object:{sha:String(head)}};
+    else if (route.startsWith('/git/commits/')) result = {tree:{sha:'tree'}};
+    else if (route === '/git/trees/tree?recursive=1') result = {truncated:api.truncated, tree:[...files].map(([p,t]) => {blobs.set(hash(t),t); return {path:p, sha:hash(t), mode:'100644', type:'blob'};})};
+    else if (route.startsWith('/git/blobs/')) return {ok:true,text:async()=>blobs.get(route.slice(11))};
+    else if (route === '/git/trees') {trees.set('pending', body.tree); result={sha:'pending'};}
+    else if (route === '/git/commits') result = {sha:String(head+1)};
+    else if (route === '/git/refs/heads/main') {
+      if (api.reject) return {ok:false,status:api.reject};
+      assert.equal(body.force,false);
+      for (const item of trees.get('pending')) {if(item.sha===null)files.delete(item.path);else files.set(item.path,item.content);}
+      head++; result={};
+    } else throw Error('Unexpected route '+route);
+    return {ok:true,json:async()=>result};
+  };
+  return api;
+}
+async function fixture(t, initial = {}, metadata) {
+  const root = await mkdtemp(path.join(tmpdir(),'bujo-regression-'));
+  t.after(()=>rm(root,{recursive:true,force:true}));
+  const store = await createJournalStore(root,metadata);
+  for(const [name,text] of Object.entries(initial)) await store.write(name,text);
+  return {root,store,run: (api, engine=syncJournal)=>engine(store,'test/disposable','synthetic-token',api.fetch)};
+}
+
+test('R05 R06 R07 R08: first sync, offline edits, separate dates, append and retry idempotence', async t=>{
+  const a=await fixture(t,{[name]:base}), b=await fixture(t), api=server();
+  assert.equal((await a.run(api)).uploaded,1);
+  assert.equal((await b.run(api)).downloaded,1);
+  await a.store.write(name,base+'- CLI 中文\n');
+  await b.store.write(name,base+'o mobile 日本語\n');
+  await a.store.write('2026-12-05.txt','. tomorrow\n');
+  await b.store.write('2026-12-06.txt','. later\n');
+  await a.run(api); await b.run(api); await a.run(api);
+  assert.equal(await a.store.read(name),base+'- CLI 中文\no mobile 日本語\n');
+  assert.equal(await b.store.read('2026-12-05.txt'),'. tomorrow\n');
+  assert.equal(await a.store.read('2026-12-06.txt'),'. later\n');
+  assert.equal((await b.run(api)).uploaded,0);
+  assert.equal((await a.run(api)).uploaded,0);
+});
+
+test('R09 R10: concurrent edits and delete/edit preserve both versions',async t=>{
+  for(const local of ['. changed locally\n','']) {
+    const a=await fixture(t,{[name]:base}), b=await fixture(t), api=server();
+    await a.run(api); await b.run(api);
+    await a.store.write(name,local); await b.store.write(name,'. changed remotely\n'); await b.run(api);
+    assert.deepEqual((await a.run(api)).conflicts,[name]);
+    assert.equal(await a.store.read(name),local);
+    assert.equal(api.files.get(physical(name)),'. changed remotely\n');
+  }
+});
+
+test('R10: missing daily file is downloaded; missing remote daily is a conflict',async t=>{
+  const a=await fixture(t,{[name]:base}), api=server(); await a.run(api);
+  await a.store.remove(name); await a.run(api); assert.equal(await a.store.read(name),base);
+  api.files.delete(physical(name)); assert.deepEqual((await a.run(api)).conflicts,[name]);
+});
+
+test('R11 R12: network interruption and 409/422 rejection keep baseline; retries succeed',async t=>{
+  for(const failure of ['network',409,422]) {
+    const a=await fixture(t,{[name]:base}), api=server(); await a.run(api);
+    const state=await a.store.readState(); await a.store.write(name,'. offline\n');
+    if(failure==='network')api.fail='/git/refs/heads/main';else api.reject=failure;
+    await assert.rejects(a.run(api),/interruption|rejected/);
+    assert.deepEqual(await a.store.readState(),state);assert.equal(await a.store.read(name),'. offline\n');
+    api.fail=null;api.reject=null;assert.equal((await a.run(api)).uploaded,1);
+    assert.equal((await a.run(api)).uploaded,0);
+  }
+});
+
+test('R03: flat daily/monthly migration is repeatable and never overwrites conflicting data',async t=>{
+  const a=await fixture(t);
+  await writeFile(path.join(a.root,name),base);
+  await writeFile(path.join(a.root,'2026-12.txt'),'-- . monthly\n');
+  const store=await createJournalStore(a.root); assert.equal(await store.read(name),base);
+  assert.equal(await store.read('2026-12.txt'),'-- . monthly\n');
+  await createJournalStore(a.root);
+  await writeFile(path.join(a.root,name),'. other\n');
+  await assert.rejects(createJournalStore(a.root),/Conflicting legacy/);
+  assert.equal(await readFile(path.join(a.root,name),'utf8'),'. other\n');
+  assert.equal(await store.read(name),base);
+});
+
+test('R04 R14: frozen mobile main engine and CLI filesystem interoperate in both directions',async t=>{
+  const texts={
+    [name]:'. 中文 日本語 English & <> " \\ 🙂\r\nx done\r\no event\r\n- note\r\n* important\r\n> migrated\r\n< scheduled\r\n',
+    '2026-12.txt':'04 o Appointment\n-- . Read a book\n',
+    'collections/Books.txt':'- 本 & books\n',
+  };
+  const cli=await fixture(t,texts), phone=await fixture(t), api=server();
+  await cli.run(api);await phone.run(api,mobile.syncJournal);
+  for(const [name,text] of Object.entries(texts))assert.equal(await phone.store.read(name),text.replaceAll('\r\n','\n'));
+  await phone.store.write(name,'. mobile edit\n');await phone.run(api,mobile.syncJournal);await cli.run(api);
+  assert.equal(await cli.store.read(name),'. mobile edit\n');
+  assert.equal(api.files.get('journal/2026/12/monthly.txt'),texts['2026-12.txt']);
+  assert.equal(api.files.get('collections/Books.txt'),texts['collections/Books.txt']);
+  const patch=api.calls.find(c=>c.method==='PATCH');assert.equal(patch.headers.Authorization,'Bearer synthetic-token');
+});
+
+test('R10 R14: collection tombstone deletes unchanged remote; delete/edit conflicts',async t=>{
+  const n='collections/Books.txt';
+  for(const change of [false,true]) {
+    const a=await fixture(t,{[n]:base}), b=await fixture(t), api=server();await a.run(api);await b.run(api);
+    await a.store.remove(n);await writeFile(path.join(a.root,n+'.deleted'),base);
+    if(change) {await b.store.write(n,'. remote edit\n');await b.run(api);}
+    const result=await a.run(api);
+    if(change) {assert.deepEqual(result.conflicts,[n]);assert.equal(api.files.get(n),'. remote edit\n');}
+    else {assert.equal(api.files.has(n),false);await b.run(api);assert.equal(await b.store.read(n),null);}
+  }
+});
+
+test('R15: shared directory preserves unrelated Toolkit files and metadata',async t=>{
+  const a=await fixture(t,{[name]:base});await writeFile(path.join(a.root,'typewriter.log'),'separate\n');
+  await a.run(server());assert.equal(await readFile(path.join(a.root,'typewriter.log'),'utf8'),'separate\n');
+  assert.deepEqual(await a.store.list(),[name]);
+  const state=await a.store.readState();assert.equal(state.key,'7:main');
+  assert.throws(()=>a.store.write('../escape.txt','bad'),/Invalid/);
+});
+
+test('public, truncated, legacy, wrong pairing and invalid inputs refuse writes',async t=>{
+  for(const kind of ['public','truncated','legacy','pairing']) {
+    const a=await fixture(t,{[name]:base}), api=server();
+    if(kind==='public')api.public=true;
+    if(kind==='truncated')api.truncated=true;
+    if(kind==='legacy')api.files.set('journal/'+name,base);
+    if(kind==='pairing')await a.store.writeState({key:'other:main',days:{}});
+    await assert.rejects(a.run(api));assert.equal(api.calls.some(c=>c.method==='PATCH'),false);
+  }
+  await assert.rejects(syncJournal({},'../x','secret'),/Enter/);
+});

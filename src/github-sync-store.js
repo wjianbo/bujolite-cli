@@ -1,0 +1,76 @@
+// Node filesystem adapter for the mobile journal contract. Called under the CLI lock.
+async function createJournalStore(root, metadata = '.github-sync-state.json') {
+  // Embedded builds already have these predicates; standalone tests load the engine.
+  const engine = typeof isDay === 'function' ? {isDay, isCollection, nestedPath, normalize} : require('./github-sync');
+  const {isDay: day, isCollection: collection, nestedPath: nested, normalize: normalized} = engine;
+  const fs = require('node:fs/promises');
+  const path = require('node:path');
+  const physical = name => {
+    if (collection(name)) return path.join(root, name);
+    if (!day(name)) throw new Error('Invalid journal filename: ' + name);
+    return path.join(root, nested(name));
+  };
+  async function readFile(file) {
+    try { return await fs.readFile(file, 'utf8'); }
+    catch (error) { if (error.code === 'ENOENT') return null; throw error; }
+  }
+  async function writeFile(file, text) {
+    await fs.mkdir(path.dirname(file), {recursive: true});
+    const temporary = await fs.mkdtemp(path.join(path.dirname(file), '.sync-'));
+    try {
+      const pending = path.join(temporary, 'pending');
+      await fs.writeFile(pending, text, {mode: 0o600});
+      await fs.rename(pending, file);
+    } finally { await fs.rm(temporary, {recursive: true, force: true}); }
+  }
+  await fs.mkdir(root, {recursive: true});
+  // A hard link publishes the complete original without overwriting a destination.
+  for (const name of await fs.readdir(root)) {
+    if (!day(name)) continue;
+    const source = path.join(root, name), target = physical(name);
+    await fs.mkdir(path.dirname(target), {recursive: true});
+    try { await fs.link(source, target); }
+    catch (error) { if (error.code !== 'EEXIST') throw error; }
+    if (!(await fs.readFile(source)).equals(await fs.readFile(target)))
+      throw new Error('Conflicting legacy journal: ' + name);
+    await fs.unlink(source);
+  }
+  async function entries(directory) {
+    try { return await fs.readdir(directory, {withFileTypes: true}); }
+    catch (error) { if (error.code === 'ENOENT') return []; throw error; }
+  }
+  return {
+    async list() {
+      const names = [];
+      for (const year of await entries(root)) if (year.isDirectory() && /^\d{4}$/.test(year.name)) {
+        for (const month of await entries(path.join(root, year.name))) if (month.isDirectory() && /^\d{2}$/.test(month.name)) {
+          for (const file of await entries(path.join(root, year.name, month.name))) {
+            if (!file.isFile()) continue;
+            if (file.name === 'monthly.txt') names.push(year.name + '-' + month.name + '.txt');
+            else if (/^\d{2}\.txt$/.test(file.name)) names.push(year.name + '-' + month.name + '-' + file.name);
+          }
+        }
+      }
+      for (const file of await entries(path.join(root, 'collections'))) {
+        if (!file.isFile()) continue;
+        const name = 'collections/' + file.name.replace(/\.deleted$/, '');
+        if (collection(name)) names.push(name);
+      }
+      return [...new Set(names)];
+    },
+    read: name => readFile(physical(name)),
+    write: (name, text) => writeFile(physical(name), text),
+    remove: name => fs.rm(physical(name), {force: true}),
+    async deletion(name) {
+      const text = await readFile(physical(name) + '.deleted');
+      return text === null ? null : normalized(text);
+    },
+    clearDeletion: name => fs.rm(physical(name) + '.deleted', {force: true}),
+    async readState() {
+      const text = await readFile(path.join(root, metadata));
+      return text === null ? null : JSON.parse(text);
+    },
+    writeState: state => writeFile(path.join(root, metadata), JSON.stringify(state)),
+  };
+}
+module.exports.createJournalStore = createJournalStore;

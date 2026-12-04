@@ -1,15 +1,18 @@
 # Tasks
 
-- [x] Implement initial daily log TUI, rapid logging, task toggle and text persistence.
-- [ ] Verify build and test on DevTerm and desktop terminals.
-- [ ] Improve editing, CJK input and long-line wrapping.
-- [ ] Evaluate monthly view and migration.
+This is the sole development task list. Other documents record contracts and validation evidence.
+
+- [x] Daily Log TUI: add, edit, insert, confirmed delete, task toggle and atomic persistence.
+- [x] Scriptable path/add/list commands using the shared journal lock.
+- [x] Integrate latest main into shared-journal and retain the original Token/SSH sync features.
+- [x] Align daily/monthly/collection storage and sync paths with mobile main; safely migrate local flat TXT files.
+- [x] Regress R01–R15 using temporary data, including mobile engine fixtures, private API simulation and real Git with simulated SSH.
+- [x] Add strict Rust/JS/TUI CI checks and Linux ARM64 test artifact job.
+- [ ] Verify ARM64 preview on physical DevTerm, terminal fonts, CJK IME input and long-line wrapping.
+- [ ] Integrate DevTerm Toolkit Bujo mode through CLI; verify save-before-print and print-failure behavior while preserving plain typewriter mode.
+- [ ] Run live mobile/CLI sync and real SSH authentication against a dedicated disposable private repository; verify device UI and Unicode round trips.
+- [ ] Evaluate CLI Monthly Log and Collections editing/lifecycle UI; currently sync-only.
+- [ ] Evaluate CLI conflict-resolution UI; preserve current file-level conflict reporting and manual resolution.
+- [ ] Design a separately reviewed remote flat-path migration with backup; current sync refuses legacy remote paths.
+- [ ] Evaluate a verified local migration fallback for filesystems without hard-link support.
 - [ ] Evaluate printing support.
-
-## Shared journal integration
-
-- [x] Document shared journal format v1 in docs/shared-journal.md.
-- [ ] Implement and test non-interactive CLI path/add/list commands.
-- [ ] Integrate DevTerm Bujo mode through CLI; preserve plain typewriter mode.
-- [ ] Verify mobile/CLI/DevTerm sync and Unicode round trips.
-- [ ] Verify edit, delete, lock contention and conflict handling.

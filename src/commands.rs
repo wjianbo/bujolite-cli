@@ -4,7 +4,9 @@ use std::io;
 
 #[derive(Debug, PartialEq)]
 pub enum Command {
-    Tui, Sync, Path,
+    Tui,
+    Sync,
+    Path,
     Add(NaiveDate, String),
     List(NaiveDate),
 }
@@ -14,7 +16,9 @@ fn invalid(message: &str) -> io::Error {
 }
 
 pub fn parse(args: &[String]) -> io::Result<Command> {
-    let Some(first) = args.first().map(String::as_str) else { return Ok(Command::Tui); };
+    let Some(first) = args.first().map(String::as_str) else {
+        return Ok(Command::Tui);
+    };
     match first {
         "sync" if args.len() == 1 => return Ok(Command::Sync),
         "path" if args.len() == 1 => return Ok(Command::Path),
@@ -25,7 +29,8 @@ pub fn parse(args: &[String]) -> io::Result<Command> {
     let mut date = Local::now().date_naive();
     if rest.first().map(String::as_str) == Some("--date") {
         let value = rest.get(1).ok_or_else(|| invalid("Missing date"))?;
-        date = NaiveDate::parse_from_str(value, "%Y-%m-%d").map_err(|_| invalid("Expected YYYY-MM-DD"))?;
+        date = NaiveDate::parse_from_str(value, "%Y-%m-%d")
+            .map_err(|_| invalid("Expected YYYY-MM-DD"))?;
         if date.format("%Y-%m-%d").to_string() != *value || value.len() != 10 {
             return Err(invalid("Expected YYYY-MM-DD"));
         }
@@ -34,8 +39,10 @@ pub fn parse(args: &[String]) -> io::Result<Command> {
     match (first, rest) {
         ("add", [separator, text]) if separator == "--" => {
             let value = text.trim_end();
-            if text.contains(['\r', '\n', '\0']) || value.trim().is_empty() ||
-                [".", "x", "o", "-", "*", "<", ">"].contains(&value.trim()) {
+            if text.contains(['\r', '\n', '\0'])
+                || value.trim().is_empty()
+                || [".", "x", "o", "-", "*", "<", ">"].contains(&value.trim())
+            {
                 return Err(invalid("Expected one nonempty entry, not a bare marker"));
             }
             Ok(Command::Add(date, value.to_owned()))
