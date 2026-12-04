@@ -45,7 +45,7 @@ Independent dates transfer separately. Independent appends to a previously synce
 
 Collections follow mobile's deletion tombstone protocol: `collections/NAME.txt.deleted` contains the prior content. An unchanged remote collection can then be deleted; an edited remote conflicts. Remote collection deletion removes an unchanged local collection. Normal missing files never imply intentional local deletion. SSH removes index entries for explicit collection deletions. This preserves the mobile lifecycle without adding CLI lifecycle commands.
 
-Failed network requests or rejected ref updates leave the existing baseline unadvanced; a first attempt may have already persisted an empty baseline to bind the root. Retry against the current remote; never force a push. Downloads recheck local contents before replacing them. Conflicts are file-level; v1 does not promise per-entry merge semantics or hardware/client UI validation.
+Failed network requests or rejected ref updates leave the existing baseline unadvanced; a first attempt may have already persisted an empty baseline to bind the root. Retry against the current remote; never force a push. Downloads recheck local contents before replacing them. SSH also queries the actual remote branch with `git ls-remote` before downloads/removals; the clone HEAD is not treated as current remote state. Conflicts are file-level; v1 does not promise per-entry merge semantics or hardware/client UI validation.
 
 ## Regression evidence
 

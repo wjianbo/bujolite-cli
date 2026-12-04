@@ -29,8 +29,17 @@ async function syncOverSsh(store, remote) {
         // SSH does not expose repository visibility. The user configures a private repo.
         return {id: 'ssh:' + match[1].toLowerCase(), default_branch: branch, visibility: 'private'};
       }
-      if (method === 'GET' && endpoint.startsWith('/git/ref/')) return {object: {sha: parent}};
-      if (method === 'GET' && endpoint.startsWith('/git/commits/')) return {tree: {sha: parent}};
+      if (method === 'GET' && endpoint.startsWith('/git/ref/')) {
+        // Revalidate against the actual remote, including after our own push.
+        // The clone's HEAD is only a snapshot and cannot detect a later edit.
+        const ref = git('ls-remote', 'origin', 'refs/heads/' + branch).trim().split(/\s+/)[0];
+        if (!/^[a-f0-9]{40}$/.test(ref)) throw new Error('Remote branch changed. Sync again.');
+        return {object: {sha: ref}};
+      }
+      if (method === 'GET' && endpoint.startsWith('/git/commits/')) {
+        if (endpoint.slice('/git/commits/'.length) !== parent) throw new Error('Remote changed. Sync again.');
+        return {tree: {sha: parent}};
+      }
       if (method === 'GET' && endpoint.startsWith('/git/trees/')) {
         return {tree: git('ls-tree', '-rz', parent).split('\0').filter(Boolean).map(entry => {
           const tab = entry.indexOf('\t');

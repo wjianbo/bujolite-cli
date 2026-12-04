@@ -46,8 +46,33 @@ esac
   const output=execFileSync(cli,['sync'],{encoding:'utf8',env:{...process.env,BUJOLITE_DIR:cliRoot,BUJOLITE_GITHUB_SSH:remote}});
   assert.match(output,/downloaded 3/);
   assert.equal(await fs.readFile(path.join(cliRoot,'2026/12/04.txt'),'utf8'),'. SSH 中文\n');
+  await a.write(name,'. SSH 中文\n- independent A\n');
+  await b.write(name,'. SSH 中文\n- independent B\n');
+  await syncOverSsh(a,remote);
+  await syncOverSsh(b,remote); // One transaction uploads and downloads merged text.
+  assert.equal(await b.read(name),'. SSH 中文\n- independent A\n- independent B\n');
+  await syncOverSsh(a,remote);
   await a.remove('collections/Books.txt');
   await fs.writeFile(path.join(root,'a/collections/Books.txt.deleted'),'- book\n');
+  await syncOverSsh(a,remote);
+  // The remote can advance after B clones a deletion but before B removes its
+  // unchanged copy. A clone-local HEAD must not masquerade as revalidation.
+  const readB=b.read; let raced=false;
+  b.read=async name=>{
+    const text=await readB(name);
+    if(!raced&&name==='collections/Books.txt'){
+      raced=true;
+      await a.write(name,'- remote revived during B sync\n');
+      await syncOverSsh(a,remote);
+    }
+    return text;
+  };
+  await assert.rejects(syncOverSsh(b,remote),/Remote changed/);
+  assert.equal(await readB('collections/Books.txt'),'- book\n');
+  b.read=readB;await syncOverSsh(b,remote);
+  assert.equal(await b.read('collections/Books.txt'),'- remote revived during B sync\n');
+  await a.remove('collections/Books.txt');
+  await fs.writeFile(path.join(root,'a/collections/Books.txt.deleted'),'- remote revived during B sync\n');
   await syncOverSsh(a,remote);await syncOverSsh(b,remote);assert.equal(await b.read('collections/Books.txt'),null);
   await a.write(name,'. offline edit\n');const state=await a.readState();
   await fs.writeFile(path.join(process.env.BUJOLITE_TEST_REMOTE,'hooks/pre-receive'),'#!/bin/sh\necho synthetic-rejection >&2\nexit 1\n',{mode:0o700});
