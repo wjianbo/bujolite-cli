@@ -19,7 +19,7 @@ Press **a** to add a line, **Enter** to save and continue, **Esc** to cancel. Us
 
 ## File format
 
-UTF-8 text, one file per day (YYYY-MM-DD.txt):
+UTF-8 TXT (not Markdown), one file per day at `YYYY/MM/DD.txt` under the journal root:
 
 ```text
 . Read a book
@@ -31,8 +31,82 @@ o Tennis practice
 
 Set BUJOLITE_DIR to choose the journal folder. Otherwise the platform-local data directory under bujolite/journal is used. Do not run multiple writers against the same journal simultaneously.
 
+## Scriptable commands
+
+```sh
+bujo path
+bujo add -- ". Read a book"
+bujo add --date 2026-12-03 -- "- 中文 日本語"
+bujo list --date 2026-12-03 --json
+```
+
+Dates default to local today. Pass one entry after `--`; markers are stored as supplied. Add exits successfully only after saving; list prints a JSON array. Both use the existing journal lock, so quit the TUI before calling them. See [shared journal format](docs/shared-journal.md).
+
+## GitHub sync
+
+Create a **separate private GitHub data repository** and initialize it with a README. Create a fine-grained personal access token restricted to that repository, with **Contents: Read and write**. Use the same repository on mobile and CLI. Daily files are stored as `journal/YYYY/MM/DD.txt` on its default branch. Monthly files use `journal/YYYY/MM/monthly.txt`; collections use `collections/NAME.txt`. CLI sync preserves both, while its editing commands currently cover Daily Log only.
+
+Build BujoLite with current stable Rust (the file lock requires at least Rust 1.89). The `bujo sync` command also requires Node.js 22 or newer. Quit the journal UI before syncing.
+
+### DevTerm with SSH
+
+Set the SSH URL of your **private data repository**. SSH does not report repository visibility, so check that the repository is private in GitHub before syncing. Git uses your existing SSH key, known-host entry and Git commit identity. Authentication is non-interactive; configure SSH before syncing.
+
+```bash
+export BUJOLITE_GITHUB_SSH=git@github.com:OWNER/PRIVATE-JOURNAL.git
+bujo sync
+```
+
+CLI SSH mode needs Git and takes precedence when the variable is set. Mobile still uses a token. Use separate local roots for SSH and API: switching transports in a paired root is refused. For acceptance testing, keep environment exports in the disposable test shell instead of adding them to `~/.bashrc`.
+
+### DevTerm with a token
+
+Unset `BUJOLITE_GITHUB_SSH` if previously set. In Bash:
+
+```bash
+export BUJOLITE_GITHUB_REPO=owner/private-journal
+read -rsp "GitHub token: " BUJOLITE_GITHUB_TOKEN; echo
+export BUJOLITE_GITHUB_TOKEN
+bujo sync
+unset BUJOLITE_GITHUB_TOKEN
+```
+
+You can keep writing offline. When both sides append to the same previously synced day, sync combines their additions. For overlapping edits, both copies stay in place and sync reports the date. Compare the local file and the GitHub copy, then use the same chosen or combined text in both to resolve it. An empty day is saved as an empty file. Removing a daily file outside BujoLite does not propagate a deletion. Collection deletion follows the mobile tombstone protocol. Local flat TXT files migrate safely to nested paths; conflicting destinations fail with both copies retained. Remote legacy paths are refused and require a separately reviewed migration.
+
+## DevTerm test build
+
+The **Rust CI / devterm** job produces `bujo-linux-arm64-<commit>` containing a static Linux ARM64 `bujo-linux-arm64` binary and `SHA256SUMS`. Download it from the matching [Actions run](https://github.com/wjianbo/bujolite-cli/actions/workflows/ci.yml). On DevTerm ARM64, extract it and run:
+
+```sh
+sha256sum -c SHA256SUMS
+chmod +x bujo-linux-arm64
+BUJOLITE_DIR=/path/to/disposable-journal ./bujo-linux-arm64
+```
+
+Cargo is not required on DevTerm. Daily editing is standalone; sync additionally needs Node.js 22+, and SSH mode needs Git and configured credentials. For DevTerm Toolkit, use the same `BUJOLITE_DIR` and the scriptable commands; actual Toolkit/printer integration and hardware CJK rendering remain future work. This build targets ARM64, not 32-bit ARM or RISC-V DevTerm models.
+
+The pinned 3a2a2c7 binary, authenticated download link, checksums, complete Cargo-free installation commands and device checklist are in [device acceptance](https://github.com/wjianbo/bujolite-test-data/blob/main/DEVICE-ACCEPTANCE.md). Use a new temporary data root, never a data-repository clone or the existing default journal directory. This preparation does not certify physical DevTerm behavior.
+
+## Validation
+
+```sh
+cargo fmt --all -- --check
+cargo clippy --all-targets --all-features -- -D warnings
+cargo test --all-features
+cargo build --release
+node --test tests/*.cjs
+python3 tests/tui.py
+git diff --check
+```
+
+Tests use disposable directories, a simulated private GitHub API and a temporary bare Git repository behind a fake SSH transport. See the [integration report](docs/branch-integration-validation.md) for R01–R15 coverage and limits.
+
 ## Status
 
-Experimental MVP. Terminal fonts and external IMEs determine CJK display and input; native Rime integration, wrapping long entries, printing, synchronization, and mobile integration are not implemented yet. 
+Experimental MVP. Terminal fonts and external IMEs determine CJK display and input; native Rime integration, wrapping long entries, and printing are not implemented yet.
 
 MIT licensed.
+
+### Safe repository and transport changes
+
+A local root stays paired with its original repository and branch, including after an interrupted first sync. Use a fresh temporary `BUJOLITE_DIR` for a different test repository. Token and SSH maintain different identities: switching transports in the same root is refused, even for the same URL owner/name. Preserve both sync state and deletion/rename markers; deleting metadata is not a safe reset. The private repository clone is not a CLI data directory. See [cross-client validation](docs/cross-client-validation.md).

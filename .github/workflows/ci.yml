@@ -1,10 +1,48 @@
 name: Rust CI
 on: [push, pull_request]
+permissions:
+  contents: read
 jobs:
   test:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
-      - run: cargo test
-      - run: cargo build
+        with:
+          components: rustfmt, clippy
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: cargo fmt --all -- --check
+      - run: cargo clippy --all-targets --all-features -- -D warnings
+      - run: cargo test --all-features
+      - run: cargo build --release
+      - run: node --test tests/*.cjs
+      - run: python3 tests/tui.py
+      - run: git diff --check
+  devterm:
+    runs-on: ubuntu-24.04-arm
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-unknown-linux-musl
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: sudo apt-get update && sudo apt-get install -y musl-tools
+      - run: cargo test --all-features --target aarch64-unknown-linux-musl
+      - run: cargo build --release --target aarch64-unknown-linux-musl
+      - run: BUJO_BIN=target/aarch64-unknown-linux-musl/release/bujo node --test tests/*.cjs
+      - run: BUJO_BIN=target/aarch64-unknown-linux-musl/release/bujo python3 tests/tui.py
+      - name: Package DevTerm test binary
+        run: |
+          mkdir -p dist
+          cp target/aarch64-unknown-linux-musl/release/bujo dist/bujo-linux-arm64
+          file dist/bujo-linux-arm64
+          cd dist
+          sha256sum bujo-linux-arm64 > SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: bujo-linux-arm64-${{ github.sha }}
+          path: dist/
