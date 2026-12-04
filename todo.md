@@ -10,11 +10,11 @@ This is the sole development task list. Other documents record contracts and val
 - [x] Add strict Rust/JS/TUI CI checks and Linux ARM64 test artifact job.
 - [ ] Verify ARM64 preview on physical DevTerm, terminal fonts, CJK IME input and long-line wrapping.
 - [ ] Integrate DevTerm Toolkit Bujo mode through CLI; verify save-before-print and print-failure behavior while preserving plain typewriter mode.
-- [ ] Run live mobile/CLI sync and real SSH authentication against a dedicated disposable private repository; verify device UI and Unicode round trips.
+- [x] Run live mobile/CLI sync and real SSH authentication against disposable private repositories; verify isolated Simulator UI/Unicode round trips. Physical DevTerm and native credential-restart limits are recorded in REPORT.md.
 - [ ] Evaluate CLI Monthly Log and Collections editing/lifecycle UI; currently sync-only.
 - [ ] Evaluate CLI conflict-resolution UI; preserve current file-level conflict reporting and manual resolution.
 - [ ] Design a separately reviewed remote flat-path migration with backup; current sync refuses legacy remote paths.
 - [ ] Evaluate a verified local migration fallback for filesystems without hard-link support.
 - [ ] Evaluate printing support.
-- [x] Regress current mobile/CLI adapters with synthetic integration fixtures; align PR #8 collection safety, persist first-sync pairing and block cross-transport root reuse. See docs/cross-client-validation.md; live authentication remains unverified.
+- [x] Regress current mobile/CLI adapters with synthetic integration fixtures; align PR #8 collection safety, persist first-sync pairing and block cross-transport root reuse. See docs/cross-client-validation.md; later real-network evidence supersedes this historical local-only limit.
 - [x] Run real-network Token/SSH acceptance and two-repository isolation against synthetic private remotes; fix and regress SSH remote-head revalidation. Physical DevTerm and Toolkit remain unverified.

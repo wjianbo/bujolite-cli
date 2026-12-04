@@ -32,3 +32,9 @@ Live T01–T12/T14 now exercise the current sibling mobile adapter and rebuilt C
 SSH previously returned the clone's original HEAD for every ref read. This incorrectly rejected a successful mixed upload/download after its own push and failed to detect another writer advancing the real remote before downloads/removals. It now reads `git ls-remote origin refs/heads/BRANCH` for each ref check; if the initial ref has already moved beyond the cloned commit it fails closed. The regression uses actual Git and a simulated SSH executable, independent offline appends, and a remote collection revival during another client's snapshot read. Substituting the old SSH module fails. A real-GitHub race in the live runner also advances the remote after cloning, verifies stale removal is rejected without local loss, then retries and pulls the revived text.
 
 Rust format/Clippy/tests, rebuilt release, 13 JS tests and TUI checks pass locally. This remains separate from physical DevTerm/IME/Toolkit certification; printing stays excluded. The live runner and per-scenario commit evidence are in the test-data repository.
+
+## Native round trips and pushed fix — 2026-12-05
+
+The real Expo Simulator app and rebuilt CLI now pass both-direction Unicode append checks, with exactly one entry per append. Native repository A→B switching reports the expected pairing error and preserves all local state plus both remote HEADs. Data survives a normal Simulator build upgrade/restart. The earlier unsigned build's Keychain warning is being verified using the unmodified project build configuration; credential restart recovery is not inferred from successful data sync.
+
+The fix b0e6655 was pushed through the explicitly authorized SSH development branch. Push run 47366474034 and PR run 47366481902 both completed Linux and ARM64 jobs successfully. Full run links, exact code hashes, final native status and remaining device checks are in the current central REPORT.md.
