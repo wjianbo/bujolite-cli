@@ -10,7 +10,7 @@ Repository: `wjianbo/bujolite-cli`. Initial checkout: clean `main`; no uncommitt
 | codex/github-journal-sync | `0e5c41f` | 2 ahead, 1 behind |
 | codex/shared-journal | `deeaad3` | 9 ahead, 1 behind |
 
-`github-journal-sync` is an ancestor of `shared-journal`, including both `344f228` (Token synchronization) and `0e5c41f` (SSH transport). No cherry-pick or duplicate sync engine is necessary. Integrated on the existing `codex/shared-journal` branch. The only merge conflict was `src/storage.rs`: retain shared-journal's public `root()` and main's nested daily paths and collision-safe migration. Keep main's change as a merge parent. No force push, branch deletion, old PR closure or main merge is authorized/performed.
+`github-journal-sync` is an ancestor of `shared-journal`, including both `344f228` (Token synchronization) and `0e5c41f` (SSH transport). No cherry-pick or duplicate sync engine is necessary. Integrated on the existing `codex/shared-journal` branch. The only merge conflict was `src/storage.rs`: retain shared-journal's public `root()` and main's nested daily paths and collision-safe migration. Keep main's change as a merge parent. No force push, branch deletion, old PR closure or PR merge into main was performed.
 
 ## Compatibility reference and effective feature retention
 
@@ -72,7 +72,15 @@ Local host: macOS ARM64. The pre-existing Intel Rust executable could not run; a
 
 Existing multiplatform preview workflow remains available; it publishes previews only for main pushes or explicit workflow dispatch. It is not dispatched by this integration. Updated Rust CI runs all requested checks, JavaScript regressions and PTY regression. A separate `devterm` job uses native `ubuntu-24.04-arm`, builds/tests `aarch64-unknown-linux-musl`, exercises the release TUI and embedded SSH sync, and uploads `bujo-linux-arm64-<commit>` with the binary plus `SHA256SUMS`. This workflow does not publish a release or install Cargo on DevTerm.
 
-Remote run, artifact verification and PR metadata are recorded below after execution. Hardware testing and live private-GitHub authentication remain separate from the build evidence.
+Remote validation at implementation commit `5dcc685588acbe6d4504d16bf4396a6d8da98104`:
+
+- [Push CI run 47309157943](https://github.com/wjianbo/bujolite-cli/actions/runs/47309157943): **success**, both `test` and `devterm` jobs.
+- [PR CI run 47309202455](https://github.com/wjianbo/bujolite-cli/actions/runs/47309202455): **success**, both jobs on the PR merge revision.
+- [Linux ARM64 artifact](https://github.com/wjianbo/bujolite-cli/actions/runs/47309157943/artifacts/15828102727): `bujo-linux-arm64-5dcc685588acbe6d4504d16bf4396a6d8da98104` (binary and `SHA256SUMS`; subject to Actions retention).
+- Downloaded binary verified locally: ELF 64-bit ARM aarch64, **statically linked**. SHA256: `e8f7b0a3dfb81139b45658cccd9fc0059925089653b593bf5b60fb04a1cde32f`. `shasum -a 256 -c SHA256SUMS` passed.
+- [Replacement PR #2](https://github.com/wjianbo/bujolite-cli/pull/2) targets main and references [old draft PR #1](https://github.com/wjianbo/bujolite-cli/pull/1). GitHub reported `MERGEABLE` / `CLEAN`, all four push/PR job checks successful. PR #1 stays open and draft; PR #2 is not merged. This evidence is for the implementation commit; subsequent report-only commits do not change the runtime.
+
+Hardware testing and live private-GitHub authentication remain separate from this build evidence.
 
 ## Remaining scope
 
