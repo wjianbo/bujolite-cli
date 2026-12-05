@@ -225,3 +225,13 @@ test('BUG-03 CLI source conflict preserves deleted chain until explicit resoluti
   assert.equal(await store.deletion('collections/Final.txt'),base);
   await syncJournal(store,'test/disposable','synthetic-token',api.fetch,{...again.details[0],text:null});assert.equal(api.files.size,0);
 });
+test('BUG-03 CLI target disappearing during validation cannot authorize remote source deletion',async t=>{
+  const n='collections/Books.txt',dest='collections/Reading.txt',a=await fixture(t,{[n]:base}),api=server();await a.run(api);await a.run(api);await renameFixture(a,n,dest);
+  const read=a.store.read;let removed=false;a.store.read=async name=>{const text=await read(name);if(name===dest&&!removed){removed=true;await a.store.remove(dest);}return text;};
+  const start=api.calls.length;await assert.rejects(a.run(api),/Local file changed/);assert.equal(api.files.get(n),base);assert.equal(api.calls.slice(start).some(c=>c.method==='PATCH'),false);
+});
+test('BUG-03 CLI captures a referenced target appearing after directory enumeration',async t=>{
+  const n='collections/Books.txt',dest='collections/Reading.txt',a=await fixture(t,{[n]:base}),api=server();await a.run(api);await a.run(api);await renameFixture(a,n,dest);await a.store.remove(dest);
+  const list=a.store.list;a.store.list=async()=>{const names=await list();await a.store.write(dest,base);return names;};
+  const result=await a.run(api);assert.deepEqual(result.conflicts,[]);assert.deepEqual([...api.files],[[dest,base]]);
+});

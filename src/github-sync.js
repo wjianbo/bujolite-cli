@@ -76,9 +76,17 @@ async function syncWithRepository(store, request, resolution = null) {
   let resolved = false;
   const snapshots = new Map();
   const renameTargets = new Map();
-  if (store.renameTarget) for (const name of files) {
-    const target = await store.renameTarget(name);
-    if (target !== null) renameTargets.set(name, target);
+  // Chain validation and commit revalidation must use the same captured bytes.
+  // Include valid referenced names even if they appeared after directory listing.
+  for (const name of files) {
+    const stored = await store.read(name);
+    const deletion = store.deletion ? await store.deletion(name) : null;
+    const target = store.renameTarget ? await store.renameTarget(name) : null;
+    snapshots.set(name, {stored, deletion, target});
+    if (target !== null) {
+      renameTargets.set(name, target);
+      if (isCollection(target)) files.add(target);
+    }
   }
   const renameDestinations = new Set(renameTargets.values());
   const blockedRenames = new Set();
@@ -89,8 +97,8 @@ async function syncWithRepository(store, request, resolution = null) {
     // Follow absent intermediate names only when their tombstone proves another
     // explicit rename. A missing target alone must never authorize source removal.
     while (isCollection(target) && !chain.has(target) &&
-        await store.read(target) === null && renameTargets.has(target) &&
-        store.deletion && await store.deletion(target) !== null) {
+        snapshots.get(target).stored === null && renameTargets.has(target) &&
+        snapshots.get(target).deletion !== null) {
       chain.add(target);
       target = renameTargets.get(target);
     }
@@ -98,12 +106,12 @@ async function syncWithRepository(store, request, resolution = null) {
     if (isCollection(target) && chain.has(target) && store.deletion) {
       deletedCycle = true;
       for (const name of chain) {
-        if (await store.read(name) !== null || await store.deletion(name) === null) deletedCycle = false;
+        if (snapshots.get(name).stored !== null || snapshots.get(name).deletion === null) deletedCycle = false;
       }
     }
     const valid = isCollection(target) && (!chain.has(target) || deletedCycle);
-    const missing = valid && await store.read(target) === null;
-    const deleted = missing && store.deletion && await store.deletion(target) !== null;
+    const missing = valid && snapshots.get(target).stored === null;
+    const deleted = missing && snapshots.get(target).deletion !== null;
     const collision = remote.has(name) && [...chain, target].some(n => n !== name && remote.has(n));
     if (valid && deleted && !collision) deletedRenameChains.push([...chain, target]);
     // A terminal explicit deletion cancels the rename dependency, not conflict
@@ -124,11 +132,8 @@ async function syncWithRepository(store, request, resolution = null) {
   }
 
   for (const name of [...files].sort()) {
-    const stored = await store.read(name);
+    const {stored, deletion} = snapshots.get(name);
     const local = stored === null ? null : normalize(stored);
-    const deletion = store.deletion ? await store.deletion(name) : null;
-    const target = store.renameTarget ? await store.renameTarget(name) : null;
-    snapshots.set(name, {stored, deletion, target});
     const sha = remote.get(name);
     const base = baseline[name];
     const upstream = sha === undefined ? null : sha === base?.sha ? base.text :
