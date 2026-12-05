@@ -19,3 +19,4 @@ This is the sole development task list. Other documents record contracts and val
 - [ ] Evaluate printing support.
 - [x] Regress current mobile/CLI adapters with synthetic integration fixtures; align PR #8 collection safety, persist first-sync pairing and block cross-transport root reuse. See docs/cross-client-validation.md; later real-network evidence supersedes this historical local-only limit.
 - [x] Run real-network Token/SSH acceptance and two-repository isolation against synthetic private remotes; fix and regress SSH remote-head revalidation. Physical DevTerm and Toolkit remain unverified.
+- [x] Fix BUG-03 deleted offline collection rename chains in shared sync, with persisted filesystem and real-Git/simulated-SSH regressions; retain remote edit/collision and explicit-resolution protection.

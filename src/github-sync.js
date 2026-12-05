@@ -82,12 +82,34 @@ async function syncWithRepository(store, request, resolution = null) {
   }
   const renameDestinations = new Set(renameTargets.values());
   const blockedRenames = new Set();
-  for (const [name, target] of renameTargets) {
-    // An occupied remote target is unsafe for an automatic rename, even when empty
-    // or byte-identical. Never delete the source until the target is safe.
-    if (!isCollection(target) || await store.read(target) === null ||
-        (remote.has(name) && remote.has(target))) {
-      blockedRenames.add(name);
+  const deletedRenameChains = [];
+  for (const [name, firstTarget] of renameTargets) {
+    const chain = new Set([name]);
+    let target = firstTarget;
+    // Follow absent intermediate names only when their tombstone proves another
+    // explicit rename. A missing target alone must never authorize source removal.
+    while (isCollection(target) && !chain.has(target) &&
+        await store.read(target) === null && renameTargets.has(target) &&
+        store.deletion && await store.deletion(target) !== null) {
+      chain.add(target);
+      target = renameTargets.get(target);
+    }
+    let deletedCycle = false;
+    if (isCollection(target) && chain.has(target) && store.deletion) {
+      deletedCycle = true;
+      for (const name of chain) {
+        if (await store.read(name) !== null || await store.deletion(name) === null) deletedCycle = false;
+      }
+    }
+    const valid = isCollection(target) && (!chain.has(target) || deletedCycle);
+    const missing = valid && await store.read(target) === null;
+    const deleted = missing && store.deletion && await store.deletion(target) !== null;
+    const collision = remote.has(name) && [...chain, target].some(n => n !== name && remote.has(n));
+    if (valid && deleted && !collision) deletedRenameChains.push([...chain, target]);
+    // A terminal explicit deletion cancels the rename dependency, not conflict
+    // checks: each name still compares its tombstone and synced baseline below.
+    if (!valid || (missing && !deleted) || collision) {
+      for (const n of chain) blockedRenames.add(n);
       blockedRenames.add(target);
     }
   }
@@ -219,7 +241,15 @@ async function syncWithRepository(store, request, resolution = null) {
     else { await store.write(name, text); days[name] = {sha, text}; }
   }
   await store.writeState({key, days});
-  if(store.clearDeletion) for(const name of files) if(isCollection(name) && !conflicts.includes(name) && (await store.read(name)!==null || !remote.has(name) || uploads.some(u=>u.name===name&&u.text===null))) await store.clearDeletion(name);
+  // Keep the path to a deleted terminal intact while a source edit conflict is
+  // unresolved, including after restart. Otherwise retry would see an unsafe
+  // missing intermediate and could no longer confirm the original deletion.
+  const retainedIntent = new Set();
+  for (const chain of deletedRenameChains) {
+    if (resolution?.name === chain[0] && resolution.text !== null) continue;
+    if (chain.some(name => conflicts.includes(name))) for (const name of chain) retainedIntent.add(name);
+  }
+  if(store.clearDeletion) for(const name of files) if(isCollection(name) && !retainedIntent.has(name) && !conflicts.includes(name) && (await store.read(name)!==null || !remote.has(name) || uploads.some(u=>u.name===name&&u.text===null))) await store.clearDeletion(name);
   return {uploaded: uploads.length, downloaded: downloads.length, conflicts, details};
 }
 

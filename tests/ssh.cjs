@@ -74,6 +74,23 @@ esac
   await a.remove('collections/Books.txt');
   await fs.writeFile(path.join(root,'a/collections/Books.txt.deleted'),'- remote revived during B sync\n');
   await syncOverSsh(a,remote);await syncOverSsh(b,remote);assert.equal(await b.read('collections/Books.txt'),null);
+  // Offline collection lifecycle must also be a true no-op through real Git.
+  for (const published of [false, true]) {
+    const names=['collections/Offline.txt','collections/Offline1.txt','collections/Offline2.txt'];
+    await a.write(names[0],'- synthetic\n');
+    if(published)await syncOverSsh(a,remote);
+    for(let i=1;i<names.length;i++){
+      const text=await a.read(names[i-1]);await a.write(names[i],text);
+      await fs.writeFile(path.join(root,'a',names[i-1]+'.renamed'),names[i]);
+      await fs.writeFile(path.join(root,'a',names[i-1]+'.deleted'),text);await a.remove(names[i-1]);
+    }
+    await fs.writeFile(path.join(root,'a',names.at(-1)+'.deleted'),await a.read(names.at(-1)));await a.remove(names.at(-1));
+    const beforeHead=git('--git-dir',process.env.BUJOLITE_TEST_REMOTE,'rev-parse','HEAD');
+    const restarted=await createJournalStore(path.join(root,'a'),'.github-ssh-sync-state.json');
+    const result=await syncOverSsh(restarted,remote);assert.deepEqual(result.conflicts,[]);assert.equal(result.uploaded,published?1:0);
+    if(!published)assert.equal(git('--git-dir',process.env.BUJOLITE_TEST_REMOTE,'rev-parse','HEAD'),beforeHead);
+    for(const n of names){assert.equal(await restarted.deletion(n),null);assert.equal(await restarted.renameTarget(n),null);}
+  }
   await a.write(name,'. offline edit\n');const state=await a.readState();
   await fs.writeFile(path.join(process.env.BUJOLITE_TEST_REMOTE,'hooks/pre-receive'),'#!/bin/sh\necho synthetic-rejection >&2\nexit 1\n',{mode:0o700});
   await assert.rejects(syncOverSsh(a,remote),/synthetic-rejection/);

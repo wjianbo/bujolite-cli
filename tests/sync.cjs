@@ -177,3 +177,51 @@ test('collection deletion uses synced baseline when deleted draft differs; remot
   assert.equal((await a.run(api)).uploaded,1);assert.equal(api.files.has(n),false);
   assert.equal(await a.store.deletion(n),null);assert.equal((await a.store.readState()).days[n],undefined);
 });
+
+async function renameFixture(a,from,to) {
+  const text=await a.store.read(from);await a.store.write(to,text);
+  await writeFile(path.join(a.root,from+'.renamed'),to);
+  await writeFile(path.join(a.root,from+'.deleted'),text);await a.store.remove(from);
+}
+async function deleteFixture(a,name) {
+  await writeFile(path.join(a.root,name+'.deleted'),await a.store.read(name));await a.store.remove(name);
+}
+for(const published of [false,true])for(const count of [1,3])
+  test(`BUG-03 CLI persisted rename chain ${count} then delete, published=${published}`,async t=>{
+    const names=Array.from({length:count+1},(_,i)=>'collections/New collection'+(i||'')+'.txt');
+    const a=await fixture(t,{[names[0]]:base}),api=server();if(published){await a.run(api);await a.run(api);}
+    for(let i=1;i<names.length;i++)await renameFixture(a,names[i-1],names[i]);await deleteFixture(a,names.at(-1));
+    const store=await createJournalStore(a.root),start=api.calls.length;
+    const result=await syncJournal(store,'test/disposable','synthetic-token',api.fetch);
+    assert.deepEqual(result.conflicts,[]);assert.equal(result.uploaded,published?1:0);assert.equal(api.files.size,0);
+    if(!published)assert.equal(api.calls.slice(start).some(c=>c.method!=='GET'),false);
+    for(const n of names){assert.equal(await store.read(n),null);assert.equal(await store.deletion(n),null);assert.equal(await store.renameTarget(n),null);assert.equal((await store.readState()).days[n],undefined);}
+    assert.equal((await syncJournal(await createJournalStore(a.root),'test/disposable','synthetic-token',api.fetch)).uploaded,0);
+  });
+for(const recreated of ['collections/New collection.txt','collections/New collection1.txt'])
+  test('BUG-03 CLI recreate deleted offline rename: '+recreated,async t=>{
+    const a=await fixture(t,{'collections/New collection.txt':base}),api=server();
+    await renameFixture(a,'collections/New collection.txt','collections/New collection1.txt');await deleteFixture(a,'collections/New collection1.txt');await a.store.write(recreated,'- recreated\n');
+    const result=await syncJournal(await createJournalStore(a.root),'test/disposable','synthetic-token',api.fetch);
+    assert.deepEqual(result.conflicts,[]);assert.deepEqual([...api.files],[[recreated,'- recreated\n']]);
+  });
+for(const changed of ['Books','Reading','Final'])
+  test('BUG-03 CLI rename/delete retains remote edits and occupied names: '+changed,async t=>{
+    const a=await fixture(t,{'collections/Books.txt':base}),api=server();await a.run(api);await a.run(api);
+    await renameFixture(a,'collections/Books.txt','collections/Reading.txt');await renameFixture(a,'collections/Reading.txt','collections/Final.txt');await deleteFixture(a,'collections/Final.txt');
+    api.files.set('collections/'+changed+'.txt','- concurrent\n');const before=new Map(api.files),start=api.calls.length;
+    const result=await a.run(api);assert.ok(result.conflicts.includes('collections/'+changed+'.txt'));assert.deepEqual(api.files,before);assert.equal(api.calls.slice(start).some(c=>c.method!=='GET'),false);
+    assert.equal(await a.store.deletion('collections/Books.txt'),base);
+  });
+for(const published of [false,true])test('BUG-03 CLI rename back then delete, published='+published,async t=>{
+  const n='collections/Books.txt',a=await fixture(t,{[n]:base}),api=server();if(published){await a.run(api);await a.run(api);}
+  await renameFixture(a,n,'collections/Reading.txt');await renameFixture(a,'collections/Reading.txt',n);await deleteFixture(a,n);
+  const start=api.calls.length;assert.deepEqual((await a.run(api)).conflicts,[]);assert.equal(api.files.size,0);if(!published)assert.equal(api.calls.slice(start).some(c=>c.method!=='GET'),false);
+});
+test('BUG-03 CLI source conflict preserves deleted chain until explicit resolution',async t=>{
+  const n='collections/Books.txt',a=await fixture(t,{[n]:base}),api=server();await a.run(api);await a.run(api);
+  await renameFixture(a,n,'collections/Reading.txt');await renameFixture(a,'collections/Reading.txt','collections/Final.txt');await deleteFixture(a,'collections/Final.txt');api.files.set(n,'- remote edit\n');
+  const first=await a.run(api),store=await createJournalStore(a.root),again=await syncJournal(store,'test/disposable','synthetic-token',api.fetch);assert.deepEqual(again.conflicts,first.conflicts);assert.deepEqual(again.conflicts,[n]);
+  assert.equal(await store.deletion('collections/Final.txt'),base);
+  await syncJournal(store,'test/disposable','synthetic-token',api.fetch,{...again.details[0],text:null});assert.equal(api.files.size,0);
+});
