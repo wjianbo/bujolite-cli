@@ -1,8 +1,9 @@
 // Shared with the Expo client. I/O is supplied by each app.
 const isDay = name => /^\d{4}-\d{2}(?:-\d{2})?\.txt$/.test(name);
 const isCollection = name => /^collections\/[a-zA-Z0-9][a-zA-Z0-9 _-]{0,79}\.txt$/.test(name);
-const isFile = name => isDay(name) || isCollection(name);
-const nestedPath = name => {const m=/^(\d{4})-(\d{2})(?:-(\d{2}))?\.txt$/.exec(name);return m[1]+'/'+m[2]+'/'+(m[3]||'monthly')+'.txt';};
+const isFuture = name => /^\d{4}-future\.txt$/.test(name);
+const isFile = name => isDay(name) || isFuture(name) || isCollection(name);
+const nestedPath = name => {if(isFuture(name))return name.slice(0,4)+'/future.txt';const m=/^(\d{4})-(\d{2})(?:-(\d{2}))?\.txt$/.exec(name);return m[1]+'/'+m[2]+'/'+(m[3]||'monthly')+'.txt';};
 const normalize = text => text.replace(/\r\n/g, '\n').replace(/\n?$/, '\n').replace(/^\n$/, '');
 
 const SYNC_REVISION = 'head-retry-v2';
@@ -111,9 +112,10 @@ async function syncAttempt(store, request, resolution, retryGuard, accepted) {
     if (!item.path.startsWith('journal/')) continue;
     const path = item.path.slice('journal/'.length);
     const match=/^(\d{4})\/(\d{2})\/(monthly|\d{2})\.txt$/.exec(path);
-    const name=match?match[1]+'-'+match[2]+(match[3]==='monthly'?'':'-'+match[3])+'.txt':path;
-    if(isDay(name)&&!match)throw new Error('Remote journal uses legacy paths; migrate repository before syncing.');
-    if (!isDay(name)) continue;
+    const future=/^(\d{4})\/future\.txt$/.exec(path);
+    const name=future?future[1]+'-future.txt':match?match[1]+'-'+match[2]+(match[3]==='monthly'?'':'-'+match[3])+'.txt':path;
+    if((isDay(name)&&!match)||(isFuture(name)&&!future))throw new Error('Remote journal uses legacy paths; migrate repository before syncing.');
+    if (!isDay(name) && !isFuture(name)) continue;
     if (item.type !== 'blob' || !['100644', '100755'].includes(item.mode)) {
       throw new Error('Unsupported remote journal file: ' + name);
     }
@@ -352,4 +354,4 @@ async function syncAttempt(store, request, resolution, retryGuard, accepted) {
   return {uploaded: uploads.length, downloaded: downloads.length, conflicts, details};
 }
 
-module.exports = {syncJournal, syncWithRepository, retryDelay, isDay, isCollection, nestedPath, normalize};
+module.exports = {syncJournal, syncWithRepository, retryDelay, isDay, isFuture, isCollection, nestedPath, normalize};
