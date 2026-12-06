@@ -68,16 +68,25 @@ fn parse_future(args: &[String]) -> io::Result<Command> {
             Ok(Command::FutureList(year(value)?))
         }
         [action, flag, value, month_flag, month, separator, text]
-            if action == "add" && flag == "--year" && month_flag == "--month" && separator == "--" =>
+            if action == "add"
+                && flag == "--year"
+                && month_flag == "--month"
+                && separator == "--" =>
         {
-            let m = month.parse::<u8>().map_err(|_| invalid("Expected month 01–12"))?;
+            let m = month
+                .parse::<u8>()
+                .map_err(|_| invalid("Expected month 01–12"))?;
             if !(1..=12).contains(&m) || format!("{m:02}") != *month {
                 return Err(invalid("Expected month 01–12"));
             }
             let body = text.trim_end();
-            if text.contains(['\r', '\n', '\0']) ||
-                !matches!(body.as_bytes().get(..2), Some(b". " | b"x " | b"o " | b"- " | b"* ")) ||
-                body.get(2..).is_none_or(|s| s.trim().is_empty()) {
+            if text.contains(['\r', '\n', '\0'])
+                || !matches!(
+                    body.as_bytes().get(..2),
+                    Some(b". " | b"x " | b"o " | b"- " | b"* ")
+                )
+                || body.get(2..).is_none_or(|s| s.trim().is_empty())
+            {
                 return Err(invalid("Expected one marked entry"));
             }
             Ok(Command::FutureAdd(year(value)?, m, body.to_owned()))
