@@ -5,6 +5,14 @@ const isFile = name => isDay(name) || isCollection(name);
 const nestedPath = name => {const m=/^(\d{4})-(\d{2})(?:-(\d{2}))?\.txt$/.exec(name);return m[1]+'/'+m[2]+'/'+(m[3]||'monthly')+'.txt';};
 const normalize = text => text.replace(/\r\n/g, '\n').replace(/\n?$/, '\n').replace(/^\n$/, '');
 
+const SYNC_REVISION = 'head-retry-v2';
+const MAX_SYNC_ATTEMPTS = 5;
+// Equal jitter: keep a useful minimum wait while spreading competing clients.
+const retryDelay = (attempt, random = Math.random) => {
+  const ceiling = Math.min(4000, 500 * 2 ** (attempt - 1));
+  return Math.floor(ceiling / 2 + random() * ceiling / 2);
+};
+
 async function syncJournal(store, repository, token, fetcher = fetch, resolution = null) {
   repository = repository.trim();
   token = token.trim();
@@ -48,32 +56,38 @@ async function syncJournal(store, repository, token, fetcher = fetch, resolution
 async function syncWithRepository(store, request, resolution = null) {
   const diagnostics = [];
   let retryGuard;
-  for (let attempt = 1; attempt <= 3; attempt++) {
+  const accepted = new Map();
+  for (let attempt = 1; attempt <= MAX_SYNC_ATTEMPTS; attempt++) {
     try {
-      const result = await syncAttempt(store, request, resolution, retryGuard);
+      const result = await syncAttempt(store, request, resolution, retryGuard, accepted);
+      result.uploaded = accepted.size;
       if (diagnostics.length) result.diagnostics = diagnostics;
       return result;
     } catch (error) {
+      const retry = error.retrySync === true && attempt < MAX_SYNC_ATTEMPTS;
+      const delayMs = retry ? retryDelay(attempt) : 0;
       if (error.diagnostic) {
-        const diagnostic = {...error.diagnostic, attempt, retry: error.retrySync === true && attempt < 3};
+        const diagnostic = {...error.diagnostic, engine:SYNC_REVISION, attempt, retry, delayMs};
         diagnostics.push(diagnostic);
         console.warn('BujoLite sync diagnostic: ' + JSON.stringify(diagnostic));
       }
-      if (!error.retrySync || attempt === 3) {
+      if (!error.retrySync || attempt === MAX_SYNC_ATTEMPTS) {
         if (diagnostics.length) {
           error.diagnostics = diagnostics;
-          if (error.retrySync) error.message += ' Concurrent updates persisted after 3 attempts. Retry sync.';
+          if (error.retrySync) error.message += ' Concurrent updates persisted after ' + MAX_SYNC_ATTEMPTS + ' attempts. Retry sync.';
         }
+        if (error.diagnostic) error.message += ' [' + SYNC_REVISION + '; attempt=' + attempt + ']';
         throw error;
       }
       retryGuard = error.assertSnapshots;
-      await new Promise(resolve => setTimeout(resolve, attempt * 100));
-      await retryGuard();
+      await new Promise(resolve => setTimeout(resolve, delayMs));
+      try { await retryGuard(); }
+      catch (localError) { localError.diagnostics = diagnostics; throw localError; }
     }
   }
 }
 
-async function syncAttempt(store, request, resolution, retryGuard) {
+async function syncAttempt(store, request, resolution, retryGuard, accepted) {
   const repo = await request();
   if (repo.visibility !== 'private') throw new Error('Choose a private GitHub data repository.');
   const branch = encodeURIComponent(repo.default_branch);
@@ -173,15 +187,19 @@ async function syncAttempt(store, request, resolution, retryGuard) {
 
   for (const name of [...files].sort()) {
     const {stored, deletion} = snapshots.get(name);
-    const local = stored === null ? null : normalize(stored);
+    // A confirmed upload is this call's new merge base, even though pending
+    // downloads have not been applied locally. Keep raw snapshots for all I/O
+    // guards; projected content must never mask an actual local edit.
+    const receipt = accepted.get(name);
+    const local = receipt ? receipt.text : stored === null ? null : normalize(stored);
     const sha = remote.get(name);
-    const base = baseline[name];
+    const base = receipt ? (receipt.text === null ? undefined : {sha:null, text:receipt.text}) : baseline[name];
     const upstream = sha === undefined ? null : sha === base?.sha ? base.text :
       normalize(await request('/git/blobs/' + sha, 'GET', undefined, true));
 
     const conflict = () => {
       conflicts.push(name);
-      details.push({name,local,remote:upstream,remoteSha:sha??null,base:base?.text??null});
+      details.push({name,local:receipt ? (stored === null ? null : normalize(stored)) : local,remote:upstream,remoteSha:sha??null,base:base?.text??null});
     };
     if (blockedRenames.has(name)) {
       // Keeping the source explicitly cancels the pending rename. Resolve the
@@ -202,7 +220,11 @@ async function syncAttempt(store, request, resolution, retryGuard) {
       resolved=true;
       continue;
     }
+    // Do not recreate a confirmed upload deleted by a later remote commit.
+    // Retain local bytes/intent and expose a real conflict instead.
+    if (receipt && local !== null && upstream === null) { conflict(); continue; }
     if (local === upstream) {
+      if (receipt && stored !== local) downloads.push({name,stored,text:local,sha:sha??null});
       if (sha !== undefined) days[name] = {sha, text: upstream};
       else if (isCollection(name)) delete days[name];
       continue;
@@ -240,7 +262,7 @@ async function syncAttempt(store, request, resolution, retryGuard) {
         local.startsWith(base.text) && upstream.startsWith(base.text)) {
       const extra = local.slice(base.text.length);
       const remoteExtra = upstream.slice(base.text.length);
-      const alreadyIncluded = remoteExtra === extra || remoteExtra.endsWith('\n' + extra);
+      const alreadyIncluded = remoteExtra.startsWith(extra) || remoteExtra.includes('\n' + extra);
       const text = alreadyIncluded ? upstream : upstream + extra;
       if (text !== upstream) uploads.push({name, text});
       downloads.push({name, stored, text, sha: text === upstream ? sha : null});
@@ -281,6 +303,7 @@ async function syncAttempt(store, request, resolution, retryGuard) {
       throw error;
     }
     expectedHead = next.sha;
+    for (const {name,text} of uploads) accepted.set(name, {text});
     for (const {name, text} of uploads) { if(text===null) delete days[name]; else days[name] = {sha: null, text}; }
   }
 
@@ -291,9 +314,9 @@ async function syncAttempt(store, request, resolution, retryGuard) {
     if (latest.object.sha !== expectedHead) {
       const error = new Error('Remote changed at verify-head. Sync again.');
       error.diagnostic = {stage:'verify-head', category:'head-changed', headChanged:true};
-      // No download has happened yet. Retry only if this attempt also made no
-      // remote writes; a successful upload requires manual reconciliation.
-      if (!uploads.length && !resolution) {
+      // No local download/removal has happened. Confirmed uploads are retained
+      // as in-memory merge bases, so re-planning cannot replay their additions.
+      if (!resolution) {
         await assertLocalSnapshots();
         error.retrySync = true;
         error.assertSnapshots = assertLocalSnapshots;
@@ -324,4 +347,4 @@ async function syncAttempt(store, request, resolution, retryGuard) {
   return {uploaded: uploads.length, downloaded: downloads.length, conflicts, details};
 }
 
-module.exports = {syncJournal, syncWithRepository, isDay, isCollection, nestedPath, normalize};
+module.exports = {syncJournal, syncWithRepository, retryDelay, isDay, isCollection, nestedPath, normalize};

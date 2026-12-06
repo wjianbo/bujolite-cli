@@ -1,5 +1,7 @@
 # Tasks
 
+- [x] Align head-retry-v2 with mobile: five bounded exponential-jitter plans across update-ref/verify-head, including accepted uploads; complete-block deduplication protects new syncs after exhaustion/lost response. Continuous-race regressions pass.
+
 - [x] Distinguish HTTP 409/422 and sanitized failure phases; safely re-plan proven concurrent HEAD updates at most 3 times for API/SSH, retaining snapshot/conflict protection. Current synthetic GitHub API and real Git/local SSH races pass.
 
 This is the sole development task list. Other documents record contracts and validation evidence.
