@@ -85,7 +85,7 @@ BUJOLITE_DIR=/path/to/disposable-journal ./bujo-linux-arm64
 
 Cargo is not required on DevTerm. Daily editing is standalone; sync additionally needs Node.js 22+, and SSH mode needs Git and configured credentials. For DevTerm Toolkit, use the same `BUJOLITE_DIR` and the scriptable commands; actual Toolkit/printer integration and hardware CJK rendering remain future work. This build targets ARM64, not 32-bit ARM or RISC-V DevTerm models.
 
-The pinned 3a2a2c7 binary, authenticated download link, checksums, complete Cargo-free installation commands and device checklist are in [device acceptance](https://github.com/wjianbo/bujolite-test-data/blob/main/DEVICE-ACCEPTANCE.md). Use a new temporary data root, never a data-repository clone or the existing default journal directory. This preparation does not certify physical DevTerm behavior.
+The current fixed ARM64 binary, authenticated download link, checksums and physical-device results are in [device acceptance](https://github.com/wjianbo/bujolite-test-data/blob/codex/devterm-a06-acceptance/DEVICE-ACCEPTANCE.md). DevTerm automated editing, persistence, sync and repeated resize/input checks pass; physical screen, keyboard/IME and system-wide disconnect checks remain manual. Use a new temporary data root, never a data-repository clone or the existing default journal directory.
 
 ## Validation
 
