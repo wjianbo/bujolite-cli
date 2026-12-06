@@ -23,10 +23,19 @@ async function syncJournal(store, repository, token, fetcher = fetch, resolution
       ...(body === undefined ? {} : {body: JSON.stringify(body)}),
     });
     if (!response.ok) {
-      if (response.status === 409 || response.status === 422) {
-        throw new Error('GitHub rejected the update. Check that the data repository is initialized and retry sync.');
-      }
-      throw new Error('GitHub returned HTTP ' + response.status + '. Check the repository and token permissions.');
+      // Never retain response messages/errors: GitHub may echo user input.
+      const stage = !path ? 'repository' : path.startsWith('/git/ref/') ? 'read-head' :
+        path.startsWith('/git/refs/') ? 'update-ref' : path === '/git/trees' ? 'create-tree' :
+        path === '/git/commits' ? 'create-commit' : path.startsWith('/git/commits/') ? 'read-commit' :
+        path.startsWith('/git/trees/') ? 'read-tree' : 'read-blob';
+      const status = response.status;
+      const requestId = response.headers?.get?.('x-github-request-id');
+      const diagnostic = {stage, status, category: status === 409 ? 'conflict' : status === 422 ? 'validation' : 'http',
+        ...(/^[A-Fa-f0-9:]{1,100}$/.test(requestId ?? '') ? {requestId} : {})};
+      const error = new Error('GitHub rejected request: HTTP ' + status + ' at ' + stage +
+        (status === 409 ? ' (conflict).' : status === 422 ? ' (validation failed).' : '. Check repository/token permissions.'));
+      error.diagnostic = diagnostic;
+      throw error;
     }
     return raw ? response.text() : response.json();
   }
@@ -34,7 +43,37 @@ async function syncJournal(store, repository, token, fetcher = fetch, resolution
   return syncWithRepository(store, request, resolution);
 }
 
+// Each retry rebuilds the entire plan from the latest remote tree and the
+// unchanged local snapshot. Never replay a stale commit or conflict resolution.
 async function syncWithRepository(store, request, resolution = null) {
+  const diagnostics = [];
+  let retryGuard;
+  for (let attempt = 1; attempt <= 3; attempt++) {
+    try {
+      const result = await syncAttempt(store, request, resolution, retryGuard);
+      if (diagnostics.length) result.diagnostics = diagnostics;
+      return result;
+    } catch (error) {
+      if (error.diagnostic) {
+        const diagnostic = {...error.diagnostic, attempt, retry: error.retrySync === true && attempt < 3};
+        diagnostics.push(diagnostic);
+        console.warn('BujoLite sync diagnostic: ' + JSON.stringify(diagnostic));
+      }
+      if (!error.retrySync || attempt === 3) {
+        if (diagnostics.length) {
+          error.diagnostics = diagnostics;
+          if (error.retrySync) error.message += ' Concurrent updates persisted after 3 attempts. Retry sync.';
+        }
+        throw error;
+      }
+      retryGuard = error.assertSnapshots;
+      await new Promise(resolve => setTimeout(resolve, attempt * 100));
+      await retryGuard();
+    }
+  }
+}
+
+async function syncAttempt(store, request, resolution, retryGuard) {
   const repo = await request();
   if (repo.visibility !== 'private') throw new Error('Choose a private GitHub data repository.');
   const branch = encodeURIComponent(repo.default_branch);
@@ -88,6 +127,7 @@ async function syncWithRepository(store, request, resolution = null) {
       if (isCollection(target)) files.add(target);
     }
   }
+  if (retryGuard) await retryGuard();
   const renameDestinations = new Set(renameTargets.values());
   const blockedRenames = new Set();
   const deletedRenameChains = [];
@@ -224,7 +264,22 @@ async function syncWithRepository(store, request, resolution = null) {
       message: 'Sync BujoLite journal', tree: nextTree.sha, parents: [parent],
     });
     await assertLocalSnapshots();
-    await request('/git/refs/heads/' + branch, 'PATCH', {sha: next.sha, force: false});
+    try {
+      await request('/git/refs/heads/' + branch, 'PATCH', {sha: next.sha, force: false});
+    } catch (error) {
+      // Only ref rejection + proven HEAD movement is recoverable. An empty
+      // repository, invalid tree, denied write or ambiguous network failure is not.
+      if ([409, 422].includes(error.diagnostic?.status) || error.diagnostic?.category === 'ssh-rejected') {
+        const latest = await request('/git/ref/heads/' + branch);
+        error.diagnostic.headChanged = latest.object.sha !== parent;
+        if (latest.object.sha !== parent && !resolution) {
+          await assertLocalSnapshots();
+          error.retrySync = true;
+          error.assertSnapshots = assertLocalSnapshots;
+        }
+      }
+      throw error;
+    }
     expectedHead = next.sha;
     for (const {name, text} of uploads) { if(text===null) delete days[name]; else days[name] = {sha: null, text}; }
   }
@@ -233,7 +288,18 @@ async function syncWithRepository(store, request, resolution = null) {
   // A remote edit immediately after our own upload must also stop removals.
   if (downloads.length) {
     const latest = await request('/git/ref/heads/' + branch);
-    if (latest.object.sha !== expectedHead) throw new Error('Remote changed. Sync again.');
+    if (latest.object.sha !== expectedHead) {
+      const error = new Error('Remote changed at verify-head. Sync again.');
+      error.diagnostic = {stage:'verify-head', category:'head-changed', headChanged:true};
+      // No download has happened yet. Retry only if this attempt also made no
+      // remote writes; a successful upload requires manual reconciliation.
+      if (!uploads.length && !resolution) {
+        await assertLocalSnapshots();
+        error.retrySync = true;
+        error.assertSnapshots = assertLocalSnapshots;
+      }
+      throw error;
+    }
   }
   for (const {name, stored, text, sha} of downloads) {
     if (await store.read(name) !== stored) {

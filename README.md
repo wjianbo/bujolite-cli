@@ -110,3 +110,9 @@ MIT licensed.
 ### Safe repository and transport changes
 
 A local root stays paired with its original repository and branch, including after an interrupted first sync. Use a fresh temporary `BUJOLITE_DIR` for a different test repository. Token and SSH maintain different identities: switching transports in the same root is refused, even for the same URL owner/name. Preserve both sync state and deletion/rename markers; deleting metadata is not a safe reset. The private repository clone is not a CLI data directory. See [cross-client validation](docs/cross-client-validation.md).
+
+### Concurrent synchronization
+
+HTTP errors identify the status and failure stage; `BujoLite sync diagnostic:` JSON on stderr contains sanitized status/stage/request ID/attempt/HEAD-change information, never response bodies or note text. HTTP 409 and 422 are distinguished. A proven remote HEAD race at non-force ref update is re-planned up to three total attempts (100/200 ms waits), after rechecking captured local bytes and delete/rename intent. The SSH adapter fetches the fresh commit into its disposable clone before re-planning. Read-only download preflight races can also retry before applying files. Unchanged-HEAD rejection, permissions/validation errors and uncertain network responses stop safely; a successful upload followed by remote movement also stops before downloads. Real content conflicts remain conflicts. No file format, baseline schema or Token/SSH pairing change.
+
+For the precise retry boundary and safe diagnostic feedback, see [the mobile sync guide](https://github.com/wjianbo/bujolite/blob/codex/collection-sync-regression/docs/sync-retries.md). Physical DevTerm retesting is still required.

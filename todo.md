@@ -1,5 +1,7 @@
 # Tasks
 
+- [x] Distinguish HTTP 409/422 and sanitized failure phases; safely re-plan proven concurrent HEAD updates at most 3 times for API/SSH, retaining snapshot/conflict protection. Current synthetic GitHub API and real Git/local SSH races pass.
+
 This is the sole development task list. Other documents record contracts and validation evidence.
 
 - [x] Daily Log TUI: add, edit, insert, confirmed delete, task toggle and atomic persistence.

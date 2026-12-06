@@ -20,7 +20,7 @@ async function syncOverSsh(store, remote) {
   try {
     git('clone', '--quiet', '--depth=1', '--no-checkout', '--', remote, '.');
     const branch = git('symbolic-ref', '--short', 'HEAD').trim();
-    const parent = git('rev-parse', 'HEAD').trim();
+    let parent = git('rev-parse', 'HEAD').trim();
     git('read-tree', parent);
 
     // Adapt the Git object operations used by the shared journal merge.
@@ -37,7 +37,13 @@ async function syncOverSsh(store, remote) {
         return {object: {sha: ref}};
       }
       if (method === 'GET' && endpoint.startsWith('/git/commits/')) {
-        if (endpoint.slice('/git/commits/'.length) !== parent) throw new Error('Remote changed. Sync again.');
+        const requested = endpoint.slice('/git/commits/'.length);
+        if (requested !== parent) {
+          if (!/^[a-f0-9]{40}$/.test(requested)) throw new Error('Remote changed. Sync again.');
+          git('fetch', '--quiet', '--depth=1', 'origin', requested);
+          parent = requested;
+          git('read-tree', parent);
+        }
         return {tree: {sha: parent}};
       }
       if (method === 'GET' && endpoint.startsWith('/git/trees/')) {
@@ -65,7 +71,15 @@ async function syncOverSsh(store, remote) {
         return {sha: git('commit-tree', body.tree, '-p', parent, '-m', body.message).trim()};
       }
       if (method === 'PATCH' && endpoint.startsWith('/git/refs/')) {
-        git('push', '--quiet', 'origin', body.sha + ':refs/heads/' + branch);
+        try {
+          git('push', '--quiet', 'origin', body.sha + ':refs/heads/' + branch);
+        } catch {
+          // Do not leak remote URLs or server output. The shared engine will
+          // verify actual remote HEAD movement before considering a retry.
+          const error = new Error('Git push rejected at update-ref.');
+          error.diagnostic = {stage:'update-ref', category:'ssh-rejected'};
+          throw error;
+        }
         return;
       }
       throw new Error('Unsupported Git operation.');

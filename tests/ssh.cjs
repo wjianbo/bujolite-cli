@@ -52,6 +52,21 @@ esac
   await syncOverSsh(b,remote); // One transaction uploads and downloads merged text.
   assert.equal(await b.read(name),'. SSH 中文\n- independent A\n- independent B\n');
   await syncOverSsh(a,remote);
+  // Race a real non-force Git push, then fetch a fresh tree before re-planning.
+  const shared=await b.read(name), originalRead=b.read;let uploadRace=false;
+  await b.write(name,shared+'- B retry append\n');
+  b.read=async file=>{
+    const text=await originalRead(file);
+    if(!uploadRace&&file===name){
+      uploadRace=true;await a.write(name,shared+'- A racing append\n');await syncOverSsh(a,remote);
+    }
+    return text;
+  };
+  const retried=await syncOverSsh(b,remote);b.read=originalRead;
+  assert.equal(retried.diagnostics[0].category,'ssh-rejected');
+  assert.equal(retried.diagnostics[0].retry,true);
+  assert.equal(await b.read(name),shared+'- A racing append\n- B retry append\n');
+  assert.equal((await syncOverSsh(b,remote)).uploaded,0);await syncOverSsh(a,remote);
   await a.remove('collections/Books.txt');
   await fs.writeFile(path.join(root,'a/collections/Books.txt.deleted'),'- book\n');
   await syncOverSsh(a,remote);
@@ -67,8 +82,9 @@ esac
     }
     return text;
   };
-  await assert.rejects(syncOverSsh(b,remote),/Remote changed/);
-  assert.equal(await readB('collections/Books.txt'),'- book\n');
+  const downloadRetry=await syncOverSsh(b,remote);
+  assert.equal(downloadRetry.diagnostics[0].stage,'verify-head');
+  assert.equal(await readB('collections/Books.txt'),'- remote revived during B sync\n');
   b.read=readB;await syncOverSsh(b,remote);
   assert.equal(await b.read('collections/Books.txt'),'- remote revived during B sync\n');
   await a.remove('collections/Books.txt');
@@ -93,7 +109,7 @@ esac
   }
   await a.write(name,'. offline edit\n');const state=await a.readState();
   await fs.writeFile(path.join(process.env.BUJOLITE_TEST_REMOTE,'hooks/pre-receive'),'#!/bin/sh\necho synthetic-rejection >&2\nexit 1\n',{mode:0o700});
-  await assert.rejects(syncOverSsh(a,remote),/synthetic-rejection/);
+  await assert.rejects(syncOverSsh(a,remote),/push rejected at update-ref/);
   assert.deepEqual(await a.readState(),state);assert.equal(await a.read(name),'. offline edit\n');
   await fs.rm(path.join(process.env.BUJOLITE_TEST_REMOTE,'hooks/pre-receive'));
   assert.equal((await syncOverSsh(a,remote)).uploaded,1);
