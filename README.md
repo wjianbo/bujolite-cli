@@ -49,7 +49,7 @@ bujo future add --year 2027 --month 03 -- ". Prepare documents"
 bujo future list --year 2027 --json
 ```
 
-Annual files use `YYYY/future.txt` under the local journal root, and `journal/YYYY/future.txt` remotely. Each line starts with a two-digit month and a space, followed by the ordinary entry marker and text. Multiple entries per month are allowed. Both sync transports use this mapping. In the TUI, press **f** to switch between Daily Log and Future Log. Left/Right changes the month in Future Log, including across years; **t** returns to today. Add, edit, delete and task toggling apply to the selected month. Upgrade both clients before relying on Future Log synchronization.
+Annual files use `YYYY/future.txt` under the local journal root, and `journal/YYYY/future.txt` remotely. Each line starts with a two-digit month and a space, followed by the ordinary entry marker and text. Multiple entries per month are allowed. Both sync transports use this mapping. In the TUI, press **f** to switch between Daily Log and Future Log. Future Log opens at the next calendar month; switching back restores the previous daily date. Left/Right changes the month in Future Log, including across years; **t** returns to today. Add, edit, delete and task toggling apply to the selected month. Upgrade both clients before relying on Future Log synchronization.
 
 ## GitHub sync
 
