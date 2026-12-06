@@ -114,3 +114,20 @@ test('append deduplication requires a complete block at a line boundary',async()
   const f=fixture();await f.run();f.files.set(name,base+'- local\n');f.remote.edit(name,base+'prefix - local\n');
   await f.run();assert.equal(f.files.get(name),base+'prefix - local\n- local\n');
 });
+
+test('mutable repository and HEAD reads bypass a stale client cache on every retry',async()=>{
+  const f=fixture();await f.run();f.files.set(name,base+'- local\n');let stale,changed=false,headReads=0;
+  f.remote.hook=(phase,c)=>{if(!changed&&phase==='before'&&c.method==='PATCH'){changed=true;f.remote.edit(name,base+'- peer\n');}};
+  f.setFetch(async(url,options)=>{
+    const response=await f.remote.fetcher(url,options);
+    if(url.endsWith('/test/disposable')||url.endsWith('/git/ref/heads/main')){
+      assert.equal(options.headers['Cache-Control'],'no-cache, no-store, max-age=0');assert.equal(options.headers.Pragma,'no-cache');
+    }
+    if(url.endsWith('/git/ref/heads/main')){
+      headReads++;const data=await response.json();stale??=data;
+      return {ok:true,json:async()=>options.headers['Cache-Control']?data:stale};
+    }
+    return response;
+  });
+  await f.run();assert.ok(headReads>=3);assert.equal(f.files.get(name),base+'- peer\n- local\n');
+});

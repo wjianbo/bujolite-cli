@@ -27,6 +27,11 @@ async function syncJournal(store, repository, token, fetcher = fetch, resolution
         Authorization: 'Bearer ' + token,
         'Content-Type': 'application/json',
         'X-GitHub-Api-Version': '2022-11-28',
+        // Expo native fetch uses URLSession's default cache configuration.
+        // Mutable metadata/refs must be revalidated, even inside one sync call.
+        ...(method === 'GET' && (!path || path.startsWith('/git/ref/')) ? {
+          'Cache-Control': 'no-cache, no-store, max-age=0', Pragma: 'no-cache',
+        } : {}),
       },
       ...(body === undefined ? {} : {body: JSON.stringify(body)}),
     });
