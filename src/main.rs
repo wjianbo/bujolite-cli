@@ -16,7 +16,7 @@ use unicode_segmentation::UnicodeSegmentation;
 fn main() -> io::Result<()> {
     let args: Vec<String> = std::env::args().skip(1).collect();
     if matches!(args.first().map(String::as_str), Some("--help" | "-h")) {
-        println!("BujoLite CLI\nUsage: bujo [sync | path | add [--date YYYY-MM-DD] -- TEXT | list [--date YYYY-MM-DD] --json]\nBUJOLITE_DIR sets the journal directory.");
+        println!("BujoLite CLI\nUsage: bujo [sync | path | add [--date YYYY-MM-DD] -- TEXT | list [--date YYYY-MM-DD] --json]\n\\n  bujo future add --year YYYY --month MM -- TEXT\\n  bujo future list --year YYYY --json\\nBUJOLITE_DIR sets the journal directory.");
         return Ok(());
     }
     let root = storage::root()?;
