@@ -1,0 +1,160 @@
+// Shared with the Expo client. I/O is supplied by each app.
+const isDay = name => /^\d{4}-\d{2}(?:-\d{2})?\.txt$/.test(name);
+const isCollection = name => /^collections\/[a-zA-Z0-9][a-zA-Z0-9 _-]{0,79}\.txt$/.test(name);
+const isFile = name => isDay(name) || isCollection(name);
+const nestedPath = name => {const m=/^(\d{4})-(\d{2})(?:-(\d{2}))?\.txt$/.exec(name);return m[1]+'/'+m[2]+'/'+(m[3]||'monthly')+'.txt';};
+const normalize = text => text.replace(/\r\n/g, '\n').replace(/\n?$/, '\n').replace(/^\n$/, '');
+
+async function syncJournal(store, repository, token, fetcher = fetch, resolution = null) {
+  repository = repository.trim();
+  token = token.trim();
+  if (!/^[a-z\d-]+\/[a-z\d_.-]+$/i.test(repository) || /\/\.{1,2}$/.test(repository) || !token) {
+    throw new Error('Enter a GitHub owner/repository and access token.');
+  }
+  async function request(path = '', method = 'GET', body, raw = false) {
+    const response = await fetcher('https://api.github.com/repos/' + repository + path, {
+      method,
+      headers: {
+        Accept: raw ? 'application/vnd.github.raw+json' : 'application/vnd.github+json',
+        Authorization: 'Bearer ' + token,
+        'Content-Type': 'application/json',
+        'X-GitHub-Api-Version': '2022-11-28',
+      },
+      ...(body === undefined ? {} : {body: JSON.stringify(body)}),
+    });
+    if (!response.ok) {
+      if (response.status === 409 || response.status === 422) {
+        throw new Error('GitHub rejected the update. Check that the data repository is initialized and retry sync.');
+      }
+      throw new Error('GitHub returned HTTP ' + response.status + '. Check the repository and token permissions.');
+    }
+    return raw ? response.text() : response.json();
+  }
+
+  const repo = await request();
+  if (repo.visibility !== 'private') throw new Error('Choose a private GitHub data repository.');
+  const branch = encodeURIComponent(repo.default_branch);
+  const ref = await request('/git/ref/heads/' + branch);
+  const parent = ref.object.sha;
+  const commit = await request('/git/commits/' + parent);
+  const tree = await request('/git/trees/' + commit.tree.sha + '?recursive=1');
+  if (tree.truncated) throw new Error('The GitHub data repository is too large to sync safely.');
+
+  const remote = new Map();
+  for (const item of tree.tree) {
+    if(isCollection(item.path)){
+      if(item.type!=='blob'||!['100644','100755'].includes(item.mode))throw new Error('Unsupported collection file: '+item.path);
+      remote.set(item.path,item.sha);continue;
+    }
+    if (!item.path.startsWith('journal/')) continue;
+    const path = item.path.slice('journal/'.length);
+    const match=/^(\d{4})\/(\d{2})\/(monthly|\d{2})\.txt$/.exec(path);
+    const name=match?match[1]+'-'+match[2]+(match[3]==='monthly'?'':'-'+match[3])+'.txt':path;
+    if(isDay(name)&&!match)throw new Error('Remote journal uses legacy paths; migrate repository before syncing.');
+    if (!isDay(name)) continue;
+    if (item.type !== 'blob' || !['100644', '100755'].includes(item.mode)) {
+      throw new Error('Unsupported remote journal file: ' + name);
+    }
+    remote.set(name, item.sha);
+  }
+  const old = await store.readState();
+  const key = repo.id + ':' + repo.default_branch;
+  if (old && old.key !== key) throw new Error('This journal is already paired with another repository or branch.');
+  const baseline = old?.days ?? {};
+  const days = {...baseline};
+  const files = new Set([...(await store.list()).filter(isFile), ...remote.keys(), ...Object.keys(baseline).filter(isFile)]);
+  const uploads = [];
+  const downloads = [];
+  const conflicts = [];
+  const details = [];
+  let resolved = false;
+
+  for (const name of [...files].sort()) {
+    const stored = await store.read(name);
+    const local = stored === null ? null : normalize(stored);
+    const sha = remote.get(name);
+    const base = baseline[name];
+    const upstream = sha === undefined ? null : sha === base?.sha ? base.text :
+      normalize(await request('/git/blobs/' + sha, 'GET', undefined, true));
+
+    if(resolution && resolution.name===name){
+      if(local!==resolution.local || upstream!==resolution.remote || (sha??null)!==resolution.remoteSha)throw new Error('Conflict changed. Sync again before resolving.');
+      const text=normalize(resolution.text);
+      if(await store.read(name)!==stored)throw new Error('Local file changed. Sync again.');
+      if(text!==upstream)uploads.push({name,text});
+      if(text!==local)downloads.push({name,stored,text,sha:text===upstream?sha:null});
+      resolved=true;
+      continue;
+    }
+    if (local === upstream) {
+      if (sha !== undefined) days[name] = {sha, text: upstream};
+      continue;
+    }
+    // Explicit collection deletion, or a remote deletion of an unchanged synced collection.
+    if (isCollection(name) && store.remove && local === null && upstream !== null && store.deletion && await store.deletion(name) === upstream) {
+      uploads.push({name,text:null});
+      continue;
+    }
+    if (isCollection(name) && store.remove && upstream === null && base && local === base.text) {
+      downloads.push({name,stored,text:null,sha:null});
+      continue;
+    }
+    if (isCollection(name) && local === null && upstream !== null && store.deletion && (await store.deletion(name)) !== null) {
+      conflicts.push(name);
+      details.push({name,local,remote:upstream,remoteSha:sha??null,base:base?.text??null});
+      continue;
+    }
+    // Missing files are never interpreted as requests to delete journal history.
+    if (upstream !== null && (local === null || local === base?.text)) {
+      downloads.push({name, stored, text: upstream, sha});
+      continue;
+    }
+    if (local !== null && (!base && upstream === null || upstream !== null && upstream === base?.text)) {
+      uploads.push({name, text: local});
+      continue;
+    }
+    // Independent additions at the end of a previously synced day can be combined.
+    if (base && local !== null && upstream !== null &&
+        local.startsWith(base.text) && upstream.startsWith(base.text)) {
+      const extra = local.slice(base.text.length);
+      const remoteExtra = upstream.slice(base.text.length);
+      const alreadyIncluded = remoteExtra === extra || remoteExtra.endsWith('\n' + extra);
+      const text = alreadyIncluded ? upstream : upstream + extra;
+      if (text !== upstream) uploads.push({name, text});
+      downloads.push({name, stored, text, sha: text === upstream ? sha : null});
+      continue;
+    }
+    conflicts.push(name);
+    details.push({name,local,remote:upstream,remoteSha:sha??null,base:base?.text??null});
+  }
+  if(resolution&&!resolved)throw new Error('Conflict no longer exists. Sync again.');
+
+  if (uploads.length) {
+    const nextTree = await request('/git/trees', 'POST', {
+      base_tree: commit.tree.sha,
+      tree: uploads.map(({name, text}) => ({
+        path: isCollection(name) ? name : 'journal/' + nestedPath(name), type: 'blob', mode: '100644', ...(text === null ? {sha:null} : {content:text}),
+      })),
+    });
+    const next = await request('/git/commits', 'POST', {
+      message: 'Sync BujoLite journal', tree: nextTree.sha, parents: [parent],
+    });
+    await request('/git/refs/heads/' + branch, 'PATCH', {sha: next.sha, force: false});
+    for (const {name, text} of uploads) { if(text===null) delete days[name]; else days[name] = {sha: null, text}; }
+  }
+
+  for (const {name, stored, text, sha} of downloads) {
+    if (await store.read(name) !== stored) {
+      delete days[name];
+      conflicts.push(name);
+      continue;
+    }
+    if(text===null) { await store.remove(name); delete days[name]; }
+    else { await store.write(name, text); days[name] = {sha, text}; }
+  }
+  await store.writeState({key, days});
+  if(store.clearDeletion) for(const name of files) if(isCollection(name) && !conflicts.includes(name) && (await store.read(name)!==null || !remote.has(name) || uploads.some(u=>u.name===name&&u.text===null))) await store.clearDeletion(name);
+  return {uploaded: uploads.length, downloaded: downloads.length, conflicts, details};
+}
+
+module.exports = {syncJournal};
