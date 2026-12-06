@@ -51,13 +51,14 @@ with tempfile.TemporaryDirectory(prefix="bujo-tui-") as root:
 
         # Future Log: preserve other months and cross a year boundary.
         today = datetime.date.today()
-        annual = pathlib.Path(root) / f"{today.year}/future.txt"
+        first = (today.replace(day=28) + datetime.timedelta(days=4)).replace(day=1)
+        annual = pathlib.Path(root) / f"{first.year}/future.txt"
         annual.parent.mkdir(parents=True, exist_ok=True)
-        other = today.month % 12 + 1
+        other = first.month % 12 + 1
         original = f"{other:02} - untouched\n"
         annual.write_text(original, encoding="utf-8")
         target = annual
-        prefix = f"{today.month:02} "
+        prefix = f"{first.month:02} "
         os.write(master, "fa未来 日本語\r".encode())
         expect(original + prefix + ". 未来 日本語\n")
         os.write(master, b"\x1b")
@@ -72,11 +73,11 @@ with tempfile.TemporaryDirectory(prefix="bujo-tui-") as root:
         os.write(master, b"dy")
         expect(original)
         # Advance to January of next year, then add a record there.
-        for _ in range(13 - today.month):
+        for _ in range(13 - first.month):
             os.write(master, b"\x1b[C")
             time.sleep(0.08)
             drain()
-        target = pathlib.Path(root) / f"{today.year + 1}/future.txt"
+        target = pathlib.Path(root) / f"{first.year + 1}/future.txt"
         os.write(master, b"aNew year\r")
         expect("01 . New year\n")
         assert annual.read_text(encoding="utf-8") == original
