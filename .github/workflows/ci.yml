@@ -14,11 +14,13 @@ jobs:
         with:
           node-version: 22
       - run: cargo fmt --all -- --check
-      - run: cargo clippy --all-targets --all-features -- -D warnings
-      - run: cargo test --all-features
-      - run: cargo build --release
+      - run: cargo clippy --locked --all-targets --all-features -- -D warnings
+      - run: cargo test --locked --all-features
+      - run: cargo build --locked --release
       - run: node --test tests/*.cjs
       - run: python3 tests/tui.py
+      - run: python3 tests/device_acceptance.py target/debug/bujo "$(mktemp -d)"
+      - run: python3 tests/resize.py target/debug/bujo "$(mktemp -d)" --repeat 30
       - run: git diff --check
   devterm:
     runs-on: ubuntu-24.04-arm
@@ -31,10 +33,12 @@ jobs:
         with:
           node-version: 22
       - run: sudo apt-get update && sudo apt-get install -y musl-tools
-      - run: cargo test --all-features --target aarch64-unknown-linux-musl
-      - run: cargo build --release --target aarch64-unknown-linux-musl
+      - run: cargo test --locked --all-features --target aarch64-unknown-linux-musl
+      - run: cargo build --locked --release --target aarch64-unknown-linux-musl
       - run: BUJO_BIN=target/aarch64-unknown-linux-musl/release/bujo node --test tests/*.cjs
       - run: BUJO_BIN=target/aarch64-unknown-linux-musl/release/bujo python3 tests/tui.py
+      - run: python3 tests/device_acceptance.py target/aarch64-unknown-linux-musl/release/bujo "$(mktemp -d)"
+      - run: python3 tests/resize.py target/aarch64-unknown-linux-musl/release/bujo "$(mktemp -d)" --repeat 30
       - name: Package DevTerm test binary
         run: |
           mkdir -p dist
@@ -46,3 +50,34 @@ jobs:
         with:
           name: bujo-linux-arm64-${{ github.sha }}
           path: dist/
+  desktop:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: cargo fmt --all -- --check
+      - run: cargo clippy --locked --all-targets --all-features -- -D warnings
+      - run: cargo test --locked --all-features
+      - run: cargo build --locked --release
+      - if: runner.os == 'Windows'
+        run: node --test tests/sync.cjs tests/retry.cjs
+      - if: runner.os == 'Windows'
+        run: python tests/windows_tui.py target/release/bujo.exe
+      - if: runner.os == 'macOS'
+        run: node --test tests/*.cjs
+      - if: runner.os == 'macOS'
+        run: python3 tests/tui.py
+      - if: runner.os == 'macOS'
+        run: python3 tests/device_acceptance.py target/debug/bujo "$(mktemp -d)"
+      - if: runner.os == 'macOS'
+        run: python3 tests/resize.py target/debug/bujo "$(mktemp -d)" --repeat 30
+      - run: git diff --check

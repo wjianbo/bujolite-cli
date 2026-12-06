@@ -96,6 +96,10 @@ cargo test --all-features
 cargo build --release
 node --test tests/*.cjs
 python3 tests/tui.py
+python3 tests/device_acceptance.py target/debug/bujo "$(mktemp -d)"
+python3 tests/resize.py target/debug/bujo "$(mktemp -d)" --repeat 100
+# Windows native ConPTY smoke test (in place of Unix PTY scripts):
+# python tests/windows_tui.py target/release/bujo.exe
 git diff --check
 ```
 
@@ -116,3 +120,5 @@ A local root stays paired with its original repository and branch, including aft
 HTTP errors identify the status and failure stage; `BujoLite sync diagnostic:` JSON on stderr contains sanitized status/stage/request ID/attempt/HEAD-change information, never response bodies or note text. HTTP 409 and 422 are distinguished. A proven remote HEAD race at non-force ref update is re-planned up to three total attempts (100/200 ms waits), after rechecking captured local bytes and delete/rename intent. The SSH adapter fetches the fresh commit into its disposable clone before re-planning. Read-only download preflight races can also retry before applying files. Unchanged-HEAD rejection, permissions/validation errors and uncertain network responses stop safely; a successful upload followed by remote movement also stops before downloads. Real content conflicts remain conflicts. No file format, baseline schema or Token/SSH pairing change.
 
 For the precise retry boundary and safe diagnostic feedback, see [the mobile sync guide](https://github.com/wjianbo/bujolite/blob/codex/collection-sync-regression/docs/sync-retries.md). Physical DevTerm retesting is still required.
+
+Unix builds enable Crossterm 0.28.1’s `use-dev-tty` feature to keep pending input observable when resize and keyboard events arrive together. Windows retains its native console event source. The Unix acceptance and resize scripts require an explicit binary and a fresh test base; they never use the default journal directory.
