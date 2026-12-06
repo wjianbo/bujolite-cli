@@ -103,3 +103,14 @@ test('remote deletion after confirmed upload remains a conflict instead of resur
   const result=await f.run();assert.deepEqual(result.conflicts,[name]);assert.equal(f.remote.files.has(name),false);
   assert.equal(f.files.get(name),base+'- local\n');assert.equal(result.details[0].local,f.files.get(name));
 });
+test('local changes during post-upload retry are preserved and abort the projected merge',async()=>{
+  const f=fixture();await f.run();f.files.set(name,base+'- local\n');f.remote.edit(name,base+'- peer\n');const old=structuredClone(f.state());let raced=false;
+  f.remote.hook=(phase,c)=>{if(!raced&&phase==='after'&&c.method==='PATCH'){raced=true;f.remote.edit('collections/Other.txt','- peer moved HEAD\n');setTimeout(()=>f.files.set(name,'- newer local edit\n'),20);}};
+  await assert.rejects(f.run(),/Local file changed/);assert.equal(f.files.get(name),'- newer local edit\n');assert.deepEqual(f.state(),old);
+  assert.equal(f.remote.files.get(name),base+'- peer\n- local\n');
+  f.remote.hook=null;assert.deepEqual((await f.run()).conflicts,[name]);assert.equal(f.files.get(name),'- newer local edit\n');
+});
+test('append deduplication requires a complete block at a line boundary',async()=>{
+  const f=fixture();await f.run();f.files.set(name,base+'- local\n');f.remote.edit(name,base+'prefix - local\n');
+  await f.run();assert.equal(f.files.get(name),base+'prefix - local\n- local\n');
+});
