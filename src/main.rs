@@ -62,6 +62,7 @@ fn main() -> io::Result<()> {
 fn run(terminal: &mut DefaultTerminal) -> io::Result<()> {
     let mut date = Local::now().date_naive();
     let mut future = false;
+    let mut daily_date = date;
     let mut lines = storage::load(date)?;
     let mut state = ListState::default();
     if !lines.is_empty() {
@@ -161,6 +162,17 @@ fn run(terminal: &mut DefaultTerminal) -> io::Result<()> {
                 }
                 match key.code {
                     KeyCode::Char('f') => {
+                        if future {
+                            date = daily_date;
+                        } else {
+                            daily_date = date;
+                            let today = Local::now().date_naive();
+                            date = today
+                                .with_day(1)
+                                .unwrap_or(today)
+                                .checked_add_months(chrono::Months::new(1))
+                                .unwrap_or(today);
+                        }
                         future = !future;
                         lines = load_view(date, future)?;
                         state = ListState::default();
