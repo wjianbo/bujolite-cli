@@ -79,6 +79,12 @@ with tempfile.TemporaryDirectory(prefix='bujo-conpty-') as directory:
     check(update(attributes, 0, 0x00020016, console, c.sizeof(console), None, None))
     startup = StartupEx()
     startup.StartupInfo.cb = c.sizeof(startup)
+    # A console-attached CI parent can otherwise donate its own standard
+    # handles instead of allowing ConPTY to initialize the child's handles.
+    startup.StartupInfo.dwFlags = 0x00000100  # STARTF_USESTDHANDLES
+    startup.StartupInfo.hStdInput = w.HANDLE(-1)
+    startup.StartupInfo.hStdOutput = w.HANDLE(-1)
+    startup.StartupInfo.hStdError = w.HANDLE(-1)
     startup.lpAttributeList = c.cast(attributes, c.c_void_p)
     info = ProcessInfo()
     env = {key: value for key, value in os.environ.items() if not key.startswith(('BUJOLITE_', 'GH_TOKEN', 'GITHUB_TOKEN'))}
@@ -93,7 +99,7 @@ with tempfile.TemporaryDirectory(prefix='bujo-conpty-') as directory:
         deadline = time.monotonic() + 10
         while b'BUJOLITE' not in output and time.monotonic() < deadline:
             time.sleep(.02)
-        assert b'BUJOLITE' in output, 'ConPTY did not render startup'
+        assert b'BUJOLITE' in output, 'ConPTY did not capture startup (%d bytes)' % len(output)
         def send(text):
             data = text.encode('utf8')
             count = w.DWORD()
