@@ -174,7 +174,11 @@ fn run(terminal: &mut DefaultTerminal) -> io::Result<()> {
                     KeyCode::Char('q') => break,
                     KeyCode::Char('a') => {
                         insert_at = state.selected().map_or(lines.len(), |i| i + 1);
-                        draft = Some(if future { ". ".to_owned() } else { String::new() });
+                        draft = Some(if future {
+                            ". ".to_owned()
+                        } else {
+                            String::new()
+                        });
                     }
                     KeyCode::Char('e') => {
                         if let Some(i) = state.selected() {
