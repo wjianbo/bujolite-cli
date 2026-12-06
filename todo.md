@@ -10,15 +10,17 @@ This is the sole development task list. Other documents record contracts and val
 - [x] Align daily/monthly/collection storage and sync paths with mobile main; safely migrate local flat TXT files.
 - [x] Regress R01–R15 using temporary data, including mobile engine fixtures, private API simulation and real Git with simulated SSH.
 - [x] Add strict Rust/JS/TUI CI checks and Linux ARM64 test artifact job.
-- [ ] Verify ARM64 preview on physical DevTerm, terminal fonts, CJK IME input and long-line wrapping.
-- [x] Reuse the passing 3a2a2c7 ARM64 push-CI binary, verify ZIP/binary checksums and static AArch64 format, and document Cargo-free isolated installation; physical execution remains unverified. See bujolite-test-data/DEVICE-ACCEPTANCE.md.
+- [x] Execute isolated ARM64 acceptance on physical DevTerm A06 (2026-12-06, a0f3cbe): 46 JS/SSH regressions, original TUI and 7 real SSH/mobile-adapter network scenarios pass; paced-input 14-case control passes. Preserve failure evidence in bujolite-test-data/REPORT.md.
+- [ ] Fix D11: rapid Unicode input plus terminal resize can strand Enter; full controlling-PTY regression reproduces on 59367cc and a0f3cbe. Proposed Unix crossterm use-dev-tty feature adds optional filedescriptor dependency; owner approval pending, no dependency change applied.
+- [ ] Complete physical screen/font, hardware keyboard, CJK IME composition and actual network-disconnect checks; long-line wrapping remains unimplemented. See DEVICE-ACCEPTANCE.md for the three-item manual checklist.
+- [x] Reuse the passing 3a2a2c7 ARM64 push-CI binary, verify ZIP/binary checksums and static AArch64 format, and document Cargo-free isolated installation; this is historical preparation; newer physical-device results and the D11 blocker are in bujolite-test-data/DEVICE-ACCEPTANCE.md.
 - [ ] Integrate DevTerm Toolkit Bujo mode through CLI; verify save-before-print and print-failure behavior while preserving plain typewriter mode.
-- [x] Run live mobile/CLI sync and real SSH authentication against disposable private repositories; verify isolated Simulator UI/Unicode round trips. Normal-build Simulator credential restart recovery also passed; physical DevTerm remains unverified in REPORT.md.
+- [x] Run live mobile/CLI sync and real SSH authentication against disposable private repositories; verify isolated Simulator UI/Unicode round trips. Normal-build Simulator credential restart recovery also passed; physical DevTerm display/IME checks and D11 remain open in REPORT.md.
 - [ ] Evaluate CLI Monthly Log and Collections editing/lifecycle UI; currently sync-only.
 - [ ] Evaluate CLI conflict-resolution UI; preserve current file-level conflict reporting and manual resolution.
 - [ ] Design a separately reviewed remote flat-path migration with backup; current sync refuses legacy remote paths.
 - [ ] Evaluate a verified local migration fallback for filesystems without hard-link support.
 - [ ] Evaluate printing support.
 - [x] Regress current mobile/CLI adapters with synthetic integration fixtures; align PR #8 collection safety, persist first-sync pairing and block cross-transport root reuse. See docs/cross-client-validation.md; later real-network evidence supersedes this historical local-only limit.
-- [x] Run real-network Token/SSH acceptance and two-repository isolation against synthetic private remotes; fix and regress SSH remote-head revalidation. Physical DevTerm and Toolkit remain unverified.
+- [x] Run real-network Token/SSH acceptance and two-repository isolation against synthetic private remotes; fix and regress SSH remote-head revalidation. Newer DevTerm SSH results supersede this historical limit; physical display/IME and Toolkit remain unverified.
 - [x] Fix BUG-03 deleted offline collection rename chains in shared sync, with persisted filesystem and real-Git/simulated-SSH regressions; retain remote edit/collision and explicit-resolution protection.
