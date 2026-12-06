@@ -8,6 +8,7 @@ import json
 import os
 import pathlib
 import pty
+import re
 import select
 import signal
 import struct
@@ -59,6 +60,19 @@ def pump(seconds):
         drain()
         time.sleep(.005)
 
+def cancel_editor():
+    # Esc followed too quickly by 'a' can legitimately be decoded as Alt-a.
+    # Acknowledge the rendered idle footer before starting the next draft.
+    transcript.clear()
+    os.write(master, b'\x1b')
+    deadline = time.monotonic() + 5
+    while time.monotonic() < deadline:
+        pump(.01)
+        plain = re.sub(rb'\x1b\[[0-?]*[ -/]*[@-~]', b'', bytes(transcript))
+        if b'a add' in plain:
+            return
+    raise AssertionError('Idle footer did not acknowledge Esc cancellation')
+
 def expect(text):
     deadline = time.monotonic() + 8
     while time.monotonic() < deadline:
@@ -86,8 +100,7 @@ try:
     os.write(master, b'a. warmup\r')
     text = '. warmup\n'
     expect(text)
-    os.write(master, b'\x1b')
-    pump(.06)
+    cancel_editor()
     for i in range(args.repeat):
         # Alternate the original D11-sized burst and bursts larger than 1 KiB.
         payload = '- resize %03d 中文 日本語 ' % i + 'abcdef中文' * (35 if i % 2 == 0 else 140)
@@ -106,9 +119,10 @@ try:
         if i % 2 == 0:
             proc.send_signal(signal.SIGCONT)
         text += payload + '\n'
+        result['phase'] = 'submit'
         expect(text)
-        os.write(master, b'\x1b')
-        pump(.03)
+        result['phase'] = 'cancel-ack'
+        cancel_editor()
         result['iterations'].append({'iteration': i + 1, 'bytes': len(payload.encode()),
                                      'rows': rows, 'columns': cols,
                                      'queued_while_stopped': i % 2 == 0,
@@ -126,6 +140,8 @@ try:
 except BaseException as error:
     result['status'] = 'fail'
     result['error'] = str(error)
+    result['actual_tail'] = target.read_text()[-240:] if target.exists() else None
+    print(json.dumps(result, ensure_ascii=False), flush=True)
     raise
 finally:
     if proc.poll() is None:
