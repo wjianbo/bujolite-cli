@@ -42,6 +42,15 @@ bujo list --date 2026-12-03 --json
 
 Dates default to local today. Pass one entry after `--`; markers are stored as supplied. Add exits successfully only after saving; list prints a JSON array. Both use the existing journal lock, so quit the TUI before calling them. See [shared journal format](docs/shared-journal.md).
 
+## Future Log (experimental)
+
+```sh
+bujo future add --year 2027 --month 03 -- ". Prepare documents"
+bujo future list --year 2027 --json
+```
+
+Annual files use `YYYY/future.txt` under the local journal root, and `journal/YYYY/future.txt` remotely. Each line starts with a two-digit month and a space, followed by the ordinary entry marker and text. Multiple entries per month are allowed. Both sync transports use this mapping. The TUI remains Daily Log only for now. Upgrade both clients before relying on Future Log synchronization.
+
 ## GitHub sync
 
 Create a **separate private GitHub data repository** and initialize it with a README. Create a fine-grained personal access token restricted to that repository, with **Contents: Read and write**. Use the same repository on mobile and CLI. Daily files are stored as `journal/YYYY/MM/DD.txt` on its default branch. Monthly files use `journal/YYYY/MM/monthly.txt`; collections use `collections/NAME.txt`. CLI sync preserves both, while its editing commands currently cover Daily Log only.
