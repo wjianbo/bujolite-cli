@@ -60,10 +60,19 @@ def expect(text):
         time.sleep(.03)
     raise AssertionError('Persisted text differs: ' + repr(target.read_text() if target.exists() else None))
 
+def wait_for_exit(timeout=5):
+    deadline = time.monotonic() + timeout
+    while proc.poll() is None and time.monotonic() < deadline:
+        drain()
+        time.sleep(.01)
+    if proc.poll() is None:
+        raise subprocess.TimeoutExpired(str(binary), timeout)
+    return proc.returncode
+
 def stop(kill=False):
     if kill: proc.kill()
     else: send('q')
-    assert proc.wait(timeout=5) == (-signal.SIGKILL if kill else 0)
+    assert wait_for_exit() == (-signal.SIGKILL if kill else 0)
     drain()
     os.close(master)
 
@@ -166,6 +175,11 @@ except Exception as error:
     raise
 finally:
     if proc is not None and proc.poll() is None:
-        proc.kill(); proc.wait()
+        proc.send_signal(signal.SIGCONT)
+        proc.kill()
+        try:
+            wait_for_exit()
+        except subprocess.TimeoutExpired:
+            result['cleanup_error'] = 'Test child did not exit within bounded cleanup'
     (base/'offline-result-ctty.json').write_text(json.dumps(result,ensure_ascii=False,indent=2)+'\n')
     (base/'offline-pty-ctty.ansi').write_bytes(transcript)
