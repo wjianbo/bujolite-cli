@@ -85,7 +85,7 @@ BUJOLITE_DIR=/path/to/disposable-journal ./bujo-linux-arm64
 
 Cargo is not required on DevTerm. Daily editing is standalone; sync additionally needs Node.js 22+, and SSH mode needs Git and configured credentials. For DevTerm Toolkit, use the same `BUJOLITE_DIR` and the scriptable commands; actual Toolkit/printer integration and hardware CJK rendering remain future work. This build targets ARM64, not 32-bit ARM or RISC-V DevTerm models.
 
-The pinned 3a2a2c7 binary, authenticated download link, checksums, complete Cargo-free installation commands and device checklist are in [device acceptance](https://github.com/wjianbo/bujolite-test-data/blob/main/DEVICE-ACCEPTANCE.md). Use a new temporary data root, never a data-repository clone or the existing default journal directory. This preparation does not certify physical DevTerm behavior.
+The current fixed ARM64 binary, authenticated download link, checksums and physical-device results are in [device acceptance](https://github.com/wjianbo/bujolite-test-data/blob/codex/devterm-a06-acceptance/DEVICE-ACCEPTANCE.md). DevTerm automated editing, persistence, sync and repeated resize/input checks pass; physical screen, keyboard/IME and system-wide disconnect checks remain manual. Use a new temporary data root, never a data-repository clone or the existing default journal directory.
 
 ## Validation
 
@@ -96,6 +96,10 @@ cargo test --all-features
 cargo build --release
 node --test tests/*.cjs
 python3 tests/tui.py
+python3 tests/device_acceptance.py target/debug/bujo "$(mktemp -d)"
+python3 tests/resize.py target/debug/bujo "$(mktemp -d)" --repeat 100
+# Windows native ConPTY smoke test (in place of Unix PTY scripts):
+# python tests/windows_tui.py target/release/bujo.exe
 git diff --check
 ```
 
@@ -116,3 +120,7 @@ A local root stays paired with its original repository and branch, including aft
 HTTP errors identify the status and failure stage; `BujoLite sync diagnostic:` JSON on stderr contains sanitized status/stage/request ID/attempt/HEAD-change information, never response bodies or note text. HTTP 409 and 422 are distinguished. A proven remote HEAD race at non-force ref update is re-planned up to five total attempts (exponential equal jitter: 250–499/500–999/1000–1999/2000–3999 ms), after rechecking captured local bytes and delete/rename intent. The SSH adapter fetches the fresh commit into its disposable clone before re-planning. Both read-only and post-upload download preflight races retry before applying files; confirmed uploads form in-memory merge bases without modifying raw local snapshot guards. Unchanged-HEAD rejection, permissions/validation errors and uncertain network responses stop safely; explicit conflict resolutions are not replayed. Complete append blocks already present at any remote line boundary are deduplicated after a failed call/restart, including when peers added later records. Real content conflicts remain conflicts. No file format, baseline schema or Token/SSH pairing change.
 
 For the precise retry boundary and safe diagnostic feedback, see [the mobile sync guide](https://github.com/wjianbo/bujolite/blob/codex/collection-sync-regression/docs/sync-retries.md). Physical DevTerm retesting is still required.
+
+Unix builds enable Crossterm 0.28.1’s `use-dev-tty` feature to keep pending input observable when resize and keyboard events arrive together. Windows retains its native console event source. The Unix acceptance and resize scripts require an explicit binary and a fresh test base; they never use the default journal directory.
+
+For the prepared A06 acceptance kit, copy `scripts/devterm-manual.sh` to its top directory (alongside `fixed-dfee7cf/` and the isolated Node directory). Run it with Bash in a new physical-device terminal. It checks the pinned binary, creates a fresh journal for each session, and offers offline TUI, allowlisted synthetic-repository SSH sync, and the manual checklist. `--check` is read-only. It must be executed, not sourced; its environment ends when it exits. The device already has the short launcher `bash ~/bujolite-a06-check.sh`.
