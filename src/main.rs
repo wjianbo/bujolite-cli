@@ -99,8 +99,7 @@ fn run(terminal: &mut DefaultTerminal) -> io::Result<()> {
                         }
                         KeyCode::Enter => {
                             let value = input.trim_end().to_owned();
-                            if journal::is_empty_entry(&value)
-                            {
+                            if journal::is_empty_entry(&value) {
                                 draft = None;
                                 edit = None;
                                 continue;

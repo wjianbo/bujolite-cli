@@ -7,10 +7,8 @@ pub fn display(line: &str) -> String {
         ("* ", "★"),
     ] {
         if let Some(body) = line.strip_prefix(prefix) {
-            if prefix != "* " {
-                if let Some(content) = body.strip_prefix("* ") {
-                    return format!("{symbol} ★ {content}");
-                }
+            if let Some(content) = body.strip_prefix("* ").filter(|_| prefix != "* ") {
+                return format!("{symbol} ★ {content}");
             }
             return format!("{symbol} {body}");
         }
@@ -31,7 +29,10 @@ pub fn toggle_importance(line: &str) -> Option<String> {
 pub fn is_empty_entry(line: &str) -> bool {
     let text = line.trim();
     text.is_empty()
-        || [".", "x", "o", "-", "*", ">", "<", ". *", "x *", "o *", "- *"].contains(&text)
+        || [
+            ".", "x", "o", "-", "*", ">", "<", ". *", "x *", "o *", "- *",
+        ]
+        .contains(&text)
 }
 
 pub fn toggle(line: &str) -> Option<String> {

@@ -39,9 +39,7 @@ pub fn parse(args: &[String]) -> io::Result<Command> {
     match (first, rest) {
         ("add", [separator, text]) if separator == "--" => {
             let value = text.trim_end();
-            if text.contains(['\r', '\n', '\0'])
-                || crate::journal::is_empty_entry(value)
-            {
+            if text.contains(['\r', '\n', '\0']) || crate::journal::is_empty_entry(value) {
                 return Err(invalid("Expected one nonempty entry, not a bare marker"));
             }
             Ok(Command::Add(date, value.to_owned()))
