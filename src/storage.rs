@@ -35,7 +35,26 @@ fn path(date: NaiveDate) -> io::Result<PathBuf> {
 }
 
 pub fn load(date: NaiveDate) -> io::Result<Vec<String>> {
-    match fs::read_to_string(path(date)?) {
+    load_path(path(date)?)
+}
+
+pub fn future_path(year: u16) -> io::Result<PathBuf> {
+    if !(1..=9999).contains(&year) {
+        return Err(io::Error::new(io::ErrorKind::InvalidInput, "Invalid year"));
+    }
+    Ok(root()?.join(format!("{year:04}/future.txt")))
+}
+
+pub fn load_future(year: u16) -> io::Result<Vec<String>> {
+    load_path(future_path(year)?)
+}
+
+pub fn save_future(year: u16, lines: &[String]) -> io::Result<()> {
+    save_path(future_path(year)?, lines)
+}
+
+fn load_path(path: PathBuf) -> io::Result<Vec<String>> {
+    match fs::read_to_string(path) {
         Ok(s) => Ok(s
             .lines()
             .filter(|line| !line.is_empty())
@@ -47,7 +66,10 @@ pub fn load(date: NaiveDate) -> io::Result<Vec<String>> {
 }
 
 pub fn save(date: NaiveDate, lines: &[String]) -> io::Result<()> {
-    let path = path(date)?;
+    save_path(path(date)?, lines)
+}
+
+fn save_path(path: PathBuf, lines: &[String]) -> io::Result<()> {
     let parent = path
         .parent()
         .ok_or_else(|| io::Error::other("Invalid journal path"))?;
