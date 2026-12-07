@@ -99,8 +99,7 @@ fn run(terminal: &mut DefaultTerminal) -> io::Result<()> {
                         }
                         KeyCode::Enter => {
                             let value = input.trim_end().to_owned();
-                            if value.is_empty()
-                                || [".", "x", "o", "-", "*", "<", ">"].contains(&value.as_str())
+                            if journal::is_empty_entry(&value)
                             {
                                 draft = None;
                                 edit = None;
@@ -160,9 +159,13 @@ fn run(terminal: &mut DefaultTerminal) -> io::Result<()> {
                             draft = Some(lines[i].clone());
                         }
                     }
-                    KeyCode::Char(' ') => {
+                    KeyCode::Char(' ' | '*') => {
                         if let Some(i) = state.selected() {
-                            if let Some(value) = journal::toggle(&lines[i]) {
+                            let value = match key.code {
+                                KeyCode::Char('*') => journal::toggle_importance(&lines[i]),
+                                _ => journal::toggle(&lines[i]),
+                            };
+                            if let Some(value) = value {
                                 lines[i] = value;
                                 storage::save(date, &lines)?;
                             }
@@ -258,7 +261,7 @@ fn draw(
     } else if draft.is_some() {
         "Enter save • Esc cancel • Backspace erase"
     } else {
-        "a add  e edit  d delete  Space done  ↑↓ select  ←→ date  t today  q quit"
+        "a add  e edit  d delete  Space done  * star  ↑↓ select  ←→ date  t today  q quit"
     };
     f.render_widget(
         Paragraph::new(help).style(Style::default().add_modifier(Modifier::DIM)),

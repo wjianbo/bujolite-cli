@@ -40,8 +40,7 @@ pub fn parse(args: &[String]) -> io::Result<Command> {
         ("add", [separator, text]) if separator == "--" => {
             let value = text.trim_end();
             if text.contains(['\r', '\n', '\0'])
-                || value.trim().is_empty()
-                || [".", "x", "o", "-", "*", "<", ">"].contains(&value.trim())
+                || crate::journal::is_empty_entry(value)
             {
                 return Err(invalid("Expected one nonempty entry, not a bare marker"));
             }

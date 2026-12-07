@@ -50,3 +50,9 @@ Failed network requests or rejected ref updates leave the existing baseline unad
 ## Regression evidence
 
 See [branch-integration-validation.md](branch-integration-validation.md) for the R01–R15 matrix, source commits, commands, build evidence and remaining limitations. Only synthetic fixtures and temporary repositories are used by automated tests.
+
+## Unified logs and legacy Future Log
+
+Use the matching mobile release when a repository contains `journal/YYYY/future.txt`. First sync and back up all old clients' outstanding changes. The upgraded CLI and mobile import the archive into `journal/YYYY/MM/monthly.txt` as `-- ` entries, keeping dated summaries and duplicate entries. The non-forced migration commit publishes the monthly updates and a reserved `journal/0000-00.txt` record together. Leave it and the original annual archive in place. Older clients reject the reserved path before syncing. Unpublished legacy edits discovered after the import are retained locally. Back them up, apply the intended differences to the appropriate canonical months, then restore the local archive to match the remote before retrying with the existing baseline.
+
+Use `. * Task`, `x * Done`, `o * Event` or `- * Note` for independent importance. In the daily TUI, press `*` to toggle importance on the selected entry and Space to toggle completion. The historical standalone `* ` marker is still readable. Monthly/calendar editing remains in the mobile app.

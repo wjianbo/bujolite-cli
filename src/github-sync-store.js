@@ -1,13 +1,13 @@
 // Node filesystem adapter for the mobile journal contract. Called under the CLI lock.
 async function createJournalStore(root, metadata = '.github-sync-state.json') {
   // Embedded builds already have these predicates; standalone tests load the engine.
-  const engine = typeof isDay === 'function' ? {isDay, isCollection, nestedPath, normalize} : require('./github-sync');
-  const {isDay: day, isCollection: collection, nestedPath: nested, normalize: normalized} = engine;
+  const engine = typeof isDay === 'function' ? {isDay, isFuture, isCollection, nestedPath, normalize} : require('./github-sync');
+  const {isDay: day, isFuture: future, isCollection: collection, nestedPath: nested, normalize: normalized} = engine;
   const fs = require('node:fs/promises');
   const path = require('node:path');
   const physical = name => {
     if (collection(name)) return path.join(root, name);
-    if (!day(name)) throw new Error('Invalid journal filename: ' + name);
+    if (!day(name) && !future(name)) throw new Error('Invalid journal filename: ' + name);
     return path.join(root, nested(name));
   };
   async function readFile(file) {
@@ -43,7 +43,9 @@ async function createJournalStore(root, metadata = '.github-sync-state.json') {
     async list() {
       const names = [];
       for (const year of await entries(root)) if (year.isDirectory() && /^\d{4}$/.test(year.name)) {
-        for (const month of await entries(path.join(root, year.name))) if (month.isDirectory() && /^\d{2}$/.test(month.name)) {
+        const yearEntries = await entries(path.join(root, year.name));
+        if (yearEntries.some(file => file.isFile() && file.name === 'future.txt')) names.push(year.name + '-future.txt');
+        for (const month of yearEntries) if (month.isDirectory() && /^\d{2}$/.test(month.name)) {
           for (const file of await entries(path.join(root, year.name, month.name))) {
             if (!file.isFile()) continue;
             if (file.name === 'monthly.txt') names.push(year.name + '-' + month.name + '.txt');
