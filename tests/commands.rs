@@ -82,3 +82,53 @@ fn legacy_migration_is_idempotent_and_conflicts_preserve_both() {
     assert_eq!(std::fs::read(&target).unwrap(), original);
     assert_eq!(std::fs::read_to_string(&legacy).unwrap(), "- different\n");
 }
+
+#[test]
+fn global_search_uses_literal_multilingual_matching_and_preserves_local_files() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let fixtures = [
+        ("2026/12/03.txt", ". * 中文 日本語 ENGLISH [x]\r\n\r\n. * 中文 日本語 ENGLISH [x]\r\n"),
+        ("2026/12/monthly.txt", "03 o 中文 日本語 english [x]\n-- - 中文 日本語 English [x]\n99 - 中文 日本語 English [x]\n"),
+        ("2027/future.txt", "03 . 中文 日本語 english [x]\n"),
+        ("collections/Notebook.txt", "- 中文 日本語 English [x]\n"),
+        ("collections/Removed.txt.deleted", "- 中文 日本語 English [x]\n"),
+        ("collections/Moving.txt.renaming", "- 中文 日本語 English [x]\n"),
+        ("2026-12-03.txt", ". * 中文 日本語 ENGLISH [x]\r\n\r\n. * 中文 日本語 ENGLISH [x]\r\n"),
+        ("2026-12-04.txt", "> 中文 日本語 English [x]\n"),
+        ("2026/13/02.txt", ". 中文 日本語 English [x]\n"),
+        (".github-sync-state.json", "中文 日本語 English [x]"),
+    ];
+    for (name, text) in fixtures {
+        let path = root.join(name);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, text).unwrap();
+    }
+    let output = run(root, &["search", "--", " 中文 日本語 eNgLiSh [x] "]);
+    assert!(output.status.success(), "{:?}", output);
+    assert_eq!(
+        std::str::from_utf8(&output.stdout)
+            .unwrap()
+            .lines()
+            .collect::<Vec<_>>(),
+        [
+            "2026/12/monthly.txt:1\tMonthly\t2026-12-03\t中文 日本語 english [x]",
+            "2026/12/monthly.txt:2\tFuture\t2026-12\t中文 日本語 English [x]",
+            "2026/12/03.txt:1\tDaily\t2026-12-03\t中文 日本語 ENGLISH [x]",
+            "2026/12/03.txt:3\tDaily\t2026-12-03\t中文 日本語 ENGLISH [x]",
+            "2026-12-04.txt:1\tDaily\t2026-12-04\t中文 日本語 English [x]",
+            "2027/future.txt:1\tFuture\t2027-03\t中文 日本語 english [x]",
+            "collections/Notebook.txt:1\tCollection\tNotebook\t中文 日本語 English [x]",
+        ]
+    );
+    assert!(run(root, &["search", "English .*"]).stdout.is_empty());
+    assert!(!run(root, &["search", "--", " "]).status.success());
+    for (name, text) in fixtures {
+        assert_eq!(std::fs::read(root.join(name)).unwrap(), text.as_bytes());
+    }
+    assert!(!root.join(".bujolite.lock").exists());
+    assert!(!root.join("2026/12/04.txt").exists());
+    let missing = root.join("absent");
+    assert!(run(&missing, &["search", "anything"]).status.success());
+    assert!(!missing.exists());
+}

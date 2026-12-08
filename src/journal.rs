@@ -28,6 +28,10 @@ fn display_parts(line: &str) -> (&str, &str, &str) {
     (" ", " ", line)
 }
 
+pub fn entry_body(line: &str) -> &str {
+    display_parts(line).2
+}
+
 pub fn display(line: &str, width: u16, height: u16, editing: bool) -> String {
     let (star, bullet, body) = display_parts(line);
     let text_width = usize::from(width).saturating_sub(GUTTER_WIDTH).max(1);
