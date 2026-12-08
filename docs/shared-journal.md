@@ -16,13 +16,13 @@ Mobile stores these local paths inside its sandbox's `journal/` directory. CLI d
 
 Daily/collection markers followed by ASCII space: `. ` task, `x ` completed, `o ` event, `- ` note, `* ` important, `> ` migrated, `< ` scheduled. Glyphs are display-only. CLI Space toggles `. ` and `x ` only; other states remain text. Monthly lines prepend a two-digit day or `--`, e.g. `04 o Appointment` or `-- . Read a book`. Collection names follow mobile's `[a-zA-Z0-9][a-zA-Z0-9 _-]{0,79}` restriction; contents can be Unicode.
 
-CLI TUI and add/list edit daily logs. Sync transfers daily, monthly and collection files. Monthly/collection editing and collection lifecycle commands are not implemented in CLI; track future work only in [todo.md](../todo.md).
+The CLI TUI and scriptable commands edit daily entries and the undated monthly entries shown in Yearly Log. Sync also transfers dated summaries and collections. Collection editing and lifecycle commands remain in the mobile app.
 
 ## Migration and persistence
 
 Daily access migrates a local flat `YYYY-MM-DD.txt` to its nested path. Sync also migrates flat monthly `YYYY-MM.txt` files. Migration publishes a hard link without replacing an existing destination, compares bytes before removing the source in the Node adapter, and accepts an already identical destination. Conflicting destinations fail and retain both versions. Repeating migration is safe. Filesystems without hard-link support fail with the source retained; a portable copy fallback remains future work.
 
-Rust daily saves and Node downloads/state saves use a temporary file in the destination filesystem and rename it into place. An empty log is an empty file and can sync; missing daily/monthly files are not deletion requests. Existing remote flat `journal/YYYY-MM-DD.txt` or `journal/YYYY-MM.txt` paths cause an explicit error before upload/download. Remote repository migration requires separate review and backup; this integration never migrates a remote repository automatically.
+Rust daily saves and Node downloads/state saves use a temporary file in the destination filesystem and rename it into place. An empty log is an empty file and can sync; missing daily/monthly files are not deletion requests. Existing remote flat `journal/YYYY-MM-DD.txt` or `journal/YYYY-MM.txt` paths cause an explicit error before upload/download. Those flat daily/monthly paths require a separate, backed-up migration.
 
 ## Commands and DevTerm integration boundary
 
@@ -55,4 +55,4 @@ See [branch-integration-validation.md](branch-integration-validation.md) for the
 
 Use the matching mobile release when a repository contains `journal/YYYY/future.txt`. First sync and back up all old clients' outstanding changes. The upgraded CLI and mobile import the archive into `journal/YYYY/MM/monthly.txt` as `-- ` entries, keeping dated summaries and duplicate entries. The non-forced migration commit publishes the monthly updates and a reserved `journal/0000-00.txt` record together. Leave it and the original annual archive in place. Older clients reject the reserved path before syncing. Unpublished legacy edits discovered after the import are retained locally. Back them up, apply the intended differences to the appropriate canonical months, then restore the local archive to match the remote before retrying with the existing baseline.
 
-Use `. * Task`, `x * Done`, `o * Event` or `- * Note` for independent importance. In the daily TUI, press `*` to toggle importance on the selected entry and Space to toggle completion. The historical standalone `* ` marker is still readable. Monthly/calendar editing remains in the mobile app.
+Use `. * Task`, `x * Done`, `o * Event` or `- * Note` for independent importance. In the Daily and Yearly TUI views, press `*` to toggle importance on the selected entry and Space to toggle completion. The historical standalone `* ` marker is still readable. Dated calendar summary editing remains in the mobile app.

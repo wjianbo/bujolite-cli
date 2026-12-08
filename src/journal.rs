@@ -71,6 +71,13 @@ pub fn is_empty_entry(line: &str) -> bool {
         .contains(&text)
 }
 
+pub fn is_marked_entry(line: &str) -> bool {
+    matches!(
+        line.as_bytes().get(..2),
+        Some(b". " | b"x " | b"o " | b"- " | b"* " | b"> " | b"< ")
+    ) && !is_empty_entry(line)
+}
+
 pub fn toggle(line: &str) -> Option<String> {
     if let Some(body) = line.strip_prefix(". ") {
         Some(format!("x {body}"))

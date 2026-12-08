@@ -69,7 +69,7 @@ jobs:
       - run: cargo test --locked --all-features
       - run: cargo build --locked --release
       - if: runner.os == 'Windows'
-        run: node --test tests/sync.cjs tests/retry.cjs
+        run: node --test tests/sync.cjs tests/retry.cjs tests/future-log.cjs tests/future-tui.cjs
       - if: runner.os == 'Windows'
         run: python tests/windows_tui.py target/release/bujo.exe
       - if: runner.os == 'macOS'
