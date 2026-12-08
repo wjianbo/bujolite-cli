@@ -1,4 +1,4 @@
-use ratatui::text::Line;
+use ratatui::text::Span;
 use unicode_segmentation::UnicodeSegmentation;
 
 const GUTTER_WIDTH: usize = 4;
@@ -36,7 +36,7 @@ pub fn display(line: &str, width: u16, height: u16, editing: bool) -> String {
     let mut rows = 1;
     let text = body.graphemes(true).chain(editing.then_some("▏"));
     for grapheme in text {
-        let grapheme_width = Line::raw(grapheme).width();
+        let grapheme_width = Span::raw(grapheme).width();
         if column > 0 && column + grapheme_width > text_width {
             if rows >= height {
                 break;

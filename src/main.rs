@@ -10,7 +10,10 @@ use ratatui::{
     widgets::{HighlightSpacing, List, ListItem, ListState, Paragraph},
     DefaultTerminal, Frame,
 };
-use std::io;
+use std::{
+    io,
+    time::{Duration, Instant},
+};
 use unicode_segmentation::UnicodeSegmentation;
 
 fn main() -> io::Result<()> {
@@ -70,17 +73,25 @@ fn run(terminal: &mut DefaultTerminal) -> io::Result<()> {
     let mut edit: Option<usize> = None;
     let mut insert_at = lines.len();
     let mut pending_delete = None;
+    let mut last_draw: Option<Instant> = None;
     loop {
-        terminal.draw(|f| {
-            draw(
-                f,
-                date.to_string(),
-                &lines,
-                &mut state,
-                draft.as_deref().map(|text| (text, edit, insert_at)),
-                pending_delete.is_some(),
-            )
-        })?;
+        // Drain pasted input between frames. Wrapping every intermediate draft
+        // and all saved entries makes long bursts unnecessarily expensive.
+        if last_draw.is_none_or(|last| last.elapsed() >= Duration::from_millis(16))
+            || !event::poll(Duration::ZERO)?
+        {
+            terminal.draw(|f| {
+                draw(
+                    f,
+                    date.to_string(),
+                    &lines,
+                    &mut state,
+                    draft.as_deref().map(|text| (text, edit, insert_at)),
+                    pending_delete.is_some(),
+                )
+            })?;
+            last_draw = Some(Instant::now());
+        }
         match event::read()? {
             Event::Key(key) if key.kind != KeyEventKind::Release => {
                 if key.modifiers.contains(KeyModifiers::CONTROL) && key.code == KeyCode::Char('c') {
