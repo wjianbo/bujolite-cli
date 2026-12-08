@@ -7,7 +7,7 @@ use ratatui::crossterm::event::{self, Event, KeyCode, KeyEventKind, KeyModifiers
 use ratatui::{
     layout::{Constraint, Layout},
     style::{Color, Modifier, Style},
-    widgets::{List, ListItem, ListState, Paragraph},
+    widgets::{HighlightSpacing, List, ListItem, ListState, Paragraph},
     DefaultTerminal, Frame,
 };
 use std::io;
@@ -225,10 +225,11 @@ fn draw(
         ),
         header,
     );
+    let entry_width = body.width.saturating_sub(2);
     let mut items: Vec<ListItem> = lines
         .iter()
         .map(|s| {
-            let item = ListItem::new(journal::display(s));
+            let item = ListItem::new(journal::display(s, entry_width, body.height, false));
             if s.starts_with("x ") {
                 item.style(Style::default().add_modifier(Modifier::DIM))
             } else {
@@ -239,7 +240,8 @@ fn draw(
     let mut editing_state = state.clone();
     if let Some((text, edit, insert_at)) = draft {
         let index = edit.unwrap_or(insert_at);
-        let item = ListItem::new(format!("{text}▏")).style(Style::default().fg(Color::Green));
+        let item = ListItem::new(journal::display(text, entry_width, body.height, true))
+            .style(Style::default().fg(Color::Green));
         if edit.is_some() {
             items[index] = item;
         } else {
@@ -249,6 +251,7 @@ fn draw(
     }
     let list = List::new(items)
         .highlight_symbol("› ")
+        .highlight_spacing(HighlightSpacing::Always)
         .highlight_style(Style::default().add_modifier(Modifier::REVERSED));
     if draft.is_some() {
         f.render_stateful_widget(list, body, &mut editing_state);

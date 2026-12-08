@@ -1,19 +1,55 @@
-pub fn display(line: &str) -> String {
-    for (prefix, symbol) in [
+use ratatui::text::Line;
+use unicode_segmentation::UnicodeSegmentation;
+
+const GUTTER_WIDTH: usize = 4;
+
+fn display_parts(line: &str) -> (&str, &str, &str) {
+    if let Some(body) = line.strip_prefix("* ") {
+        return ("★", " ", body);
+    }
+    for (prefix, bullet) in [
         (". ", "•"),
         ("x ", "×"),
         ("o ", "○"),
         ("- ", "–"),
-        ("* ", "★"),
+        ("> ", ">"),
+        ("< ", "<"),
     ] {
         if let Some(body) = line.strip_prefix(prefix) {
-            if let Some(content) = body.strip_prefix("* ").filter(|_| prefix != "* ") {
-                return format!("{symbol} ★ {content}");
-            }
-            return format!("{symbol} {body}");
+            let starred_body = body
+                .strip_prefix("* ")
+                .filter(|_| matches!(prefix, ". " | "x " | "o " | "- "));
+            return match starred_body {
+                Some(body) => ("★", bullet, body),
+                None => (" ", bullet, body),
+            };
         }
     }
-    line.to_owned()
+    (" ", " ", line)
+}
+
+pub fn display(line: &str, width: u16, height: u16, editing: bool) -> String {
+    let (star, bullet, body) = display_parts(line);
+    let text_width = usize::from(width).saturating_sub(GUTTER_WIDTH).max(1);
+    let mut result = format!("{star} {bullet} ");
+    let mut column = 0;
+    let mut rows = 1;
+    let text = body.graphemes(true).chain(editing.then_some("▏"));
+    for grapheme in text {
+        let grapheme_width = Line::raw(grapheme).width();
+        if column > 0 && column + grapheme_width > text_width {
+            if rows >= height {
+                break;
+            }
+            result.push('\n');
+            result.push_str("    ");
+            column = 0;
+            rows += 1;
+        }
+        result.push_str(grapheme);
+        column += grapheme_width;
+    }
+    result
 }
 
 pub fn toggle_importance(line: &str) -> Option<String> {
@@ -58,7 +94,7 @@ mod tests {
     use super::*;
     #[test]
     fn unicode_and_toggle() {
-        assert_eq!(display(". 中文 日本語"), "• 中文 日本語");
+        assert_eq!(display(". 中文 日本語", 80, 20, false), "  • 中文 日本語");
         assert_eq!(toggle(". 中文").as_deref(), Some("x 中文"));
         assert_eq!(toggle("x 中文").as_deref(), Some(". 中文"));
         assert_eq!(toggle("- note"), None);
@@ -67,11 +103,24 @@ mod tests {
 
     #[test]
     fn importance_survives_task_state_and_literal_legacy_markers() {
-        assert_eq!(display("x * 中文"), "× ★ 中文");
+        assert_eq!(display("x * 中文", 80, 20, false), "★ × 中文");
         assert_eq!(toggle(". * 中文").as_deref(), Some("x * 中文"));
         assert_eq!(toggle_importance("x * 中文").as_deref(), Some("x 中文"));
         assert_eq!(toggle_importance("- note").as_deref(), Some("- * note"));
         assert_eq!(toggle_importance("* legacy"), None);
         assert!(is_empty_entry(". * "));
+    }
+
+    #[test]
+    fn fixed_gutters_and_unicode_hanging_wrap() {
+        assert_eq!(display(". 中文日本", 8, 20, false), "  • 中文\n    日本");
+        assert_eq!(display("o * 中文日本", 8, 20, false), "★ ○ 中文\n    日本");
+        assert_eq!(
+            display("- * cafe\u{301}!", 8, 20, true),
+            "★ – cafe\u{301}\n    !▏"
+        );
+        assert_eq!(display("* legacy", 80, 20, false), "★   legacy");
+        assert_eq!(display("plain text", 80, 20, false), "    plain text");
+        assert_eq!(display("x * ", 80, 20, true), "★ × ▏");
     }
 }
