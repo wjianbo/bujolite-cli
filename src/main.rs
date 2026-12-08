@@ -75,13 +75,12 @@ fn run(terminal: &mut DefaultTerminal) -> io::Result<()> {
     let mut edit: Option<usize> = None;
     let mut insert_at = lines.len();
     let mut pending_delete = None;
-    let mut last_draw: Option<Instant> = None;
+    let mut next_draw = Instant::now();
     loop {
-        // Drain pasted input between frames. Wrapping every intermediate draft
-        // and all saved entries makes long bursts unnecessarily expensive.
-        if last_draw.is_none_or(|last| last.elapsed() >= Duration::from_millis(16))
-            || !event::poll(Duration::ZERO)?
-        {
+        // Wait briefly for input between frames. Crossterm's Unix TTY source
+        // skips even buffered input for a zero-length poll.
+        let until_draw = next_draw.saturating_duration_since(Instant::now());
+        if until_draw.is_zero() || !event::poll(until_draw)? {
             terminal.draw(|f| {
                 draw(
                     f,
@@ -97,7 +96,7 @@ fn run(terminal: &mut DefaultTerminal) -> io::Result<()> {
                     yearly,
                 )
             })?;
-            last_draw = Some(Instant::now());
+            next_draw = Instant::now() + Duration::from_millis(16);
         }
         match event::read()? {
             Event::Key(key) if key.kind != KeyEventKind::Release => {
