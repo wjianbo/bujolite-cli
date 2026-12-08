@@ -143,7 +143,7 @@ try:
     text = first + '- inserted\n- caf日\n' + long + '\n- tail\n'
     expect(text)
     send(b'\x1b')
-    mark('D11-long-line-and-resize-data', physical_wrapping='not verified; current UI does not wrap')
+    mark('D11-long-line-and-resize-data')
     send(b'\x1b[D')
     send('t')
     time.sleep(.2)

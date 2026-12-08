@@ -9,8 +9,8 @@ pub enum Command {
     Path,
     Add(NaiveDate, String),
     List(NaiveDate),
-    FutureAdd(u16, u8, String),
-    FutureList(u16),
+    YearlyAdd(i32, u32, String),
+    YearlyList(i32),
 }
 
 fn invalid(message: &str) -> io::Error {
@@ -24,7 +24,7 @@ pub fn parse(args: &[String]) -> io::Result<Command> {
     match first {
         "sync" if args.len() == 1 => return Ok(Command::Sync),
         "path" if args.len() == 1 => return Ok(Command::Path),
-        "future" => return parse_future(&args[1..]),
+        "future" => return parse_yearly(&args[1..]),
         "add" | "list" => (),
         _ => return Err(invalid("Unknown command or arguments; see bujo --help")),
     }
@@ -42,10 +42,7 @@ pub fn parse(args: &[String]) -> io::Result<Command> {
     match (first, rest) {
         ("add", [separator, text]) if separator == "--" => {
             let value = text.trim_end();
-            if text.contains(['\r', '\n', '\0'])
-                || value.trim().is_empty()
-                || [".", "x", "o", "-", "*", "<", ">"].contains(&value.trim())
-            {
+            if text.contains(['\r', '\n', '\0']) || crate::journal::is_empty_entry(value) {
                 return Err(invalid("Expected one nonempty entry, not a bare marker"));
             }
             Ok(Command::Add(date, value.to_owned()))
@@ -55,17 +52,17 @@ pub fn parse(args: &[String]) -> io::Result<Command> {
     }
 }
 
-fn parse_future(args: &[String]) -> io::Result<Command> {
-    let year = |value: &str| -> io::Result<u16> {
-        let n = value.parse::<u16>().map_err(|_| invalid("Expected YYYY"))?;
-        if value.len() != 4 || format!("{n:04}") != value || n == 0 {
+fn parse_yearly(args: &[String]) -> io::Result<Command> {
+    let year = |value: &str| -> io::Result<i32> {
+        let n = value.parse::<i32>().map_err(|_| invalid("Expected YYYY"))?;
+        if value.len() != 4 || format!("{n:04}") != value || !(1..=9999).contains(&n) {
             return Err(invalid("Expected YYYY"));
         }
         Ok(n)
     };
     match args {
         [action, flag, value, json] if action == "list" && flag == "--year" && json == "--json" => {
-            Ok(Command::FutureList(year(value)?))
+            Ok(Command::YearlyList(year(value)?))
         }
         [action, flag, value, month_flag, month, separator, text]
             if action == "add"
@@ -74,22 +71,16 @@ fn parse_future(args: &[String]) -> io::Result<Command> {
                 && separator == "--" =>
         {
             let m = month
-                .parse::<u8>()
+                .parse::<u32>()
                 .map_err(|_| invalid("Expected month 01–12"))?;
             if !(1..=12).contains(&m) || format!("{m:02}") != *month {
                 return Err(invalid("Expected month 01–12"));
             }
             let body = text.trim_end();
-            if text.contains(['\r', '\n', '\0'])
-                || !matches!(
-                    body.as_bytes().get(..2),
-                    Some(b". " | b"x " | b"o " | b"- " | b"* ")
-                )
-                || body.get(2..).is_none_or(|s| s.trim().is_empty())
-            {
+            if text.contains(['\r', '\n', '\0']) || !crate::journal::is_marked_entry(body) {
                 return Err(invalid("Expected one marked entry"));
             }
-            Ok(Command::FutureAdd(year(value)?, m, body.to_owned()))
+            Ok(Command::YearlyAdd(year(value)?, m, body.to_owned()))
         }
         _ => Err(invalid("See bujo --help")),
     }
@@ -104,31 +95,35 @@ pub fn execute(command: Command) -> io::Result<bool> {
             storage::save(date, &lines)?;
             Ok(true)
         }
-        Command::List(date) => {
-            let lines = storage::load(date)?;
-            let stdout = io::stdout();
-            let mut out = stdout.lock();
-            serde_json::to_writer(&mut out, &lines).map_err(io::Error::other)?;
-            use std::io::Write;
-            writeln!(out)?;
+        Command::List(date) => write_list(&storage::load(date)?),
+        Command::YearlyAdd(year, month, text) => {
+            let mut lines = storage::load_month(year, month)?;
+            lines.push(text);
+            storage::save_month(year, month, &lines)?;
             Ok(true)
         }
-        Command::FutureAdd(year, month, text) => {
-            let mut lines = storage::load_future(year)?;
-            lines.push(format!("{month:02} {text}"));
-            storage::save_future(year, &lines)?;
-            Ok(true)
-        }
-        Command::FutureList(year) => {
-            let lines = storage::load_future(year)?;
-            let stdout = io::stdout();
-            let mut out = stdout.lock();
-            serde_json::to_writer(&mut out, &lines).map_err(io::Error::other)?;
-            use std::io::Write;
-            writeln!(out)?;
-            Ok(true)
+        Command::YearlyList(year) => {
+            let mut lines = Vec::new();
+            for month in 1..=12 {
+                lines.extend(
+                    storage::load_month(year, month)?
+                        .into_iter()
+                        .map(|entry| format!("{month:02} {entry}")),
+                );
+            }
+            write_list(&lines)
         }
         Command::Tui => Ok(false),
         _ => Err(invalid("Command must be handled before execution")),
     }
+}
+
+fn write_list(lines: &[String]) -> io::Result<bool> {
+    use std::io::Write;
+
+    let stdout = io::stdout();
+    let mut out = stdout.lock();
+    serde_json::to_writer(&mut out, lines).map_err(io::Error::other)?;
+    writeln!(out)?;
+    Ok(true)
 }

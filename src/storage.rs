@@ -13,9 +13,16 @@ pub fn root() -> io::Result<PathBuf> {
 }
 
 fn path(date: NaiveDate) -> io::Result<PathBuf> {
+    migrate_flat(
+        &format!("{date}.txt"),
+        &date.format("%Y/%m/%d.txt").to_string(),
+    )
+}
+
+fn migrate_flat(flat: &str, nested: &str) -> io::Result<PathBuf> {
     let root = root()?;
-    let legacy = root.join(format!("{date}.txt"));
-    let target = root.join(date.format("%Y/%m/%d.txt").to_string());
+    let legacy = root.join(flat);
+    let target = root.join(nested);
     if legacy.exists() {
         if target.exists() {
             if fs::read(&legacy)? != fs::read(&target)? {
@@ -38,46 +45,91 @@ pub fn load(date: NaiveDate) -> io::Result<Vec<String>> {
     load_path(path(date)?)
 }
 
-pub fn future_path(year: u16) -> io::Result<PathBuf> {
-    if !(1..=9999).contains(&year) {
-        return Err(io::Error::new(io::ErrorKind::InvalidInput, "Invalid year"));
+fn month_path(year: i32, month: u32) -> io::Result<PathBuf> {
+    if !(1..=9999).contains(&year) || !(1..=12).contains(&month) {
+        return Err(io::Error::new(io::ErrorKind::InvalidInput, "Invalid month"));
     }
-    Ok(root()?.join(format!("{year:04}/future.txt")))
+    migrate_flat(
+        &format!("{year:04}-{month:02}.txt"),
+        &format!("{year:04}/{month:02}/monthly.txt"),
+    )
 }
 
-pub fn load_future(year: u16) -> io::Result<Vec<String>> {
-    load_path(future_path(year)?)
+pub fn load_month(year: i32, month: u32) -> io::Result<Vec<String>> {
+    Ok(read_text(&month_path(year, month)?)?
+        .lines()
+        .filter_map(|line| line.strip_prefix("-- ").map(str::to_owned))
+        .collect())
 }
 
-pub fn save_future(year: u16, lines: &[String]) -> io::Result<()> {
-    save_path(future_path(year)?, lines)
+pub fn save_month(year: i32, month: u32, entries: &[String]) -> io::Result<()> {
+    let path = month_path(year, month)?;
+    let original = read_text(&path)?;
+    let mut updated = String::new();
+    let mut replacements = entries.iter();
+    for line in original.split_inclusive('\n') {
+        if line.starts_with("-- ") {
+            if let Some(replacement) = replacements.next() {
+                let ending = if line.ends_with("\r\n") {
+                    "\r\n"
+                } else if line.ends_with('\n') {
+                    "\n"
+                } else {
+                    ""
+                };
+                updated.push_str("-- ");
+                updated.push_str(replacement);
+                updated.push_str(ending);
+            }
+        } else {
+            updated.push_str(line);
+        }
+    }
+    for replacement in replacements {
+        if !updated.is_empty() && !updated.ends_with('\n') {
+            updated.push('\n');
+        }
+        updated.push_str("-- ");
+        updated.push_str(replacement);
+        updated.push('\n');
+    }
+    if updated != original {
+        write_atomic(path, &updated)?;
+    }
+    Ok(())
 }
 
 fn load_path(path: PathBuf) -> io::Result<Vec<String>> {
+    Ok(read_text(&path)?
+        .lines()
+        .filter(|line| !line.is_empty())
+        .map(str::to_owned)
+        .collect())
+}
+
+fn read_text(path: &std::path::Path) -> io::Result<String> {
     match fs::read_to_string(path) {
-        Ok(s) => Ok(s
-            .lines()
-            .filter(|line| !line.is_empty())
-            .map(str::to_owned)
-            .collect()),
-        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(vec![]),
+        Ok(text) => Ok(text),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(String::new()),
         Err(e) => Err(e),
     }
 }
 
 pub fn save(date: NaiveDate, lines: &[String]) -> io::Result<()> {
-    save_path(path(date)?, lines)
+    let mut text = lines.join("\n");
+    if !lines.is_empty() {
+        text.push('\n');
+    }
+    write_atomic(path(date)?, &text)
 }
 
-fn save_path(path: PathBuf, lines: &[String]) -> io::Result<()> {
+fn write_atomic(path: PathBuf, text: &str) -> io::Result<()> {
     let parent = path
         .parent()
         .ok_or_else(|| io::Error::other("Invalid journal path"))?;
     fs::create_dir_all(parent)?;
     let mut file = tempfile::NamedTempFile::new_in(parent)?;
-    for line in lines {
-        writeln!(file, "{line}")?;
-    }
+    file.write_all(text.as_bytes())?;
     file.as_file().sync_all()?;
     file.persist(path).map_err(|e| e.error)?;
     Ok(())

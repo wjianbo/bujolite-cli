@@ -5,7 +5,7 @@ const os = require('node:os');
 const path = require('node:path');
 const {createJournalStore} = require('../src/github-sync-store');
 const {isFuture,nestedPath} = require('../src/github-sync');
-test('yearly Future Log uses shared nested format and preserves duplicate Unicode entries', async () => {
+test('legacy Future Log archives retain their shared nested path and duplicate Unicode bytes', async () => {
   const root = await fs.mkdtemp(path.join(os.tmpdir(),'bujo-future-'));
   try {
     const store = await createJournalStore(root);

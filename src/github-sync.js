@@ -6,6 +6,10 @@ const isFile = name => isDay(name) || isFuture(name) || isCollection(name);
 const nestedPath = name => {if(isFuture(name))return name.slice(0,4)+'/future.txt';const m=/^(\d{4})-(\d{2})(?:-(\d{2}))?\.txt$/.exec(name);return m[1]+'/'+m[2]+'/'+(m[3]||'monthly')+'.txt';};
 const normalize = text => text.replace(/\r\n/g, '\n').replace(/\n?$/, '\n').replace(/^\n$/, '');
 
+// This reserved flat path makes older mobile and CLI engines reject the tree
+// before any upload or download. The archive and existing sync schema stay put.
+const futureFence = 'journal/0000-00.txt';
+const futureFormat = 'bujolite-yearly-v1';
 const SYNC_REVISION = 'head-retry-v2';
 const MAX_SYNC_ATTEMPTS = 5;
 // Equal jitter: keep a useful minimum wait while spreading competing clients.
@@ -60,6 +64,22 @@ async function syncJournal(store, repository, token, fetcher = fetch, resolution
 // Each retry rebuilds the entire plan from the latest remote tree and the
 // unchanged local snapshot. Never replay a stale commit or conflict resolution.
 async function syncWithRepository(store, request, resolution = null) {
+  const result = await syncPass(store, request, resolution);
+  if (!result.futurePending || result.conflicts.length) return result;
+  // First reconcile legacy and monthly snapshots using the regular conflict
+  // rules. Import only once both sides agree on the inputs.
+  const imported = await syncPass(store, request, null);
+  return {
+    ...imported,
+    uploaded: result.uploaded + imported.uploaded,
+    downloaded: result.downloaded + imported.downloaded,
+    ...((result.diagnostics || imported.diagnostics) && {
+      diagnostics: [...(result.diagnostics || []), ...(imported.diagnostics || [])],
+    }),
+  };
+}
+
+async function syncPass(store, request, resolution) {
   const diagnostics = [];
   let retryGuard;
   const accepted = new Map();
@@ -104,12 +124,18 @@ async function syncAttempt(store, request, resolution, retryGuard, accepted) {
   if (tree.truncated) throw new Error('The GitHub data repository is too large to sync safely.');
 
   const remote = new Map();
+  let fenceSha;
   for (const item of tree.tree) {
     if(isCollection(item.path)){
       if(item.type!=='blob'||!['100644','100755'].includes(item.mode))throw new Error('Unsupported collection file: '+item.path);
       remote.set(item.path,item.sha);continue;
     }
     if (!item.path.startsWith('journal/')) continue;
+    if (item.path === futureFence) {
+      if (item.type !== 'blob' || item.mode !== '100644') throw new Error('Invalid Yearly Log migration record.');
+      fenceSha = item.sha;
+      continue;
+    }
     const path = item.path.slice('journal/'.length);
     const match=/^(\d{4})\/(\d{2})\/(monthly|\d{2})\.txt$/.exec(path);
     const future=/^(\d{4})\/future\.txt$/.exec(path);
@@ -128,7 +154,31 @@ async function syncAttempt(store, request, resolution, retryGuard, accepted) {
   // Persist pairing before any upload/download, including a lost first-sync response.
   if (!old) await store.writeState({key, days: baseline});
   const days = {...baseline};
+  let archives;
+  if (fenceSha) {
+    const record = fenceSha === baseline[futureFence]?.sha ? baseline[futureFence].text :
+      await request('/git/blobs/' + fenceSha, 'GET', undefined, true);
+    const manifest = JSON.parse(record);
+    const actual = [...remote].filter(([name]) => isFuture(name));
+    if (manifest?.format !== futureFormat || !manifest.archives ||
+        Object.keys(manifest.archives).length !== actual.length ||
+        actual.some(([name, sha]) => manifest.archives[name] !== sha)) {
+      throw new Error('Yearly Log archive changed. Restore the migration record and its original archive before syncing.');
+    }
+    archives = manifest.archives;
+    days[futureFence] = {sha: fenceSha, text: record};
+  } else if (baseline[futureFence]) {
+    throw new Error('Yearly Log migration record is missing. Restore it before syncing.');
+  }
   const files = new Set([...(await store.list()).filter(isFile), ...remote.keys(), ...Object.keys(baseline).filter(isFile)]);
+  const futureFiles = [...files].filter(isFuture).sort();
+  if (!archives) {
+    for (const name of futureFiles) {
+      for (let month = 1; month <= 12; month++) {
+        files.add(name.slice(0, 4) + '-' + String(month).padStart(2, '0') + '.txt');
+      }
+    }
+  }
   const uploads = [];
   const downloads = [];
   const conflicts = [];
@@ -192,6 +242,7 @@ async function syncAttempt(store, request, resolution, retryGuard, accepted) {
     }
   }
 
+  const futureContent = new Map();
   for (const name of [...files].sort()) {
     const {stored, deletion} = snapshots.get(name);
     // A confirmed upload is this call's new merge base, even though pending
@@ -204,6 +255,13 @@ async function syncAttempt(store, request, resolution, retryGuard, accepted) {
     const upstream = sha === undefined ? null : sha === base?.sha ? base.text :
       normalize(await request('/git/blobs/' + sha, 'GET', undefined, true));
 
+    if (isFuture(name)) {
+      if (archives && (resolution?.name === name ||
+          (local !== null && local !== upstream && (upstream === null || local !== base?.text)))) {
+        throw new Error('Local legacy Future Log has unimported changes. Keep a backup and reconcile them with the archived Future Log before syncing.');
+      }
+      if (upstream !== null) futureContent.set(name, upstream);
+    }
     const conflict = () => {
       conflicts.push(name);
       details.push({name,local:receipt ? (stored === null ? null : normalize(stored)) : local,remote:upstream,remoteSha:sha??null,base:base?.text??null});
@@ -280,17 +338,49 @@ async function syncAttempt(store, request, resolution, retryGuard, accepted) {
   }
   if(resolution&&!resolved)throw new Error('Conflict no longer exists. Sync again.');
 
+  let futurePending = !archives && futureFiles.length > 0;
+  let fenceText;
+  if (futurePending && !conflicts.length && !uploads.length && !downloads.length) {
+    // Publish the canonical entries and the old-client fence in one
+    // non-forced commit. A lost response/restart observes the fence and
+    // follows ordinary snapshot-guarded downloads without reimporting.
+    for (const [name, text] of futureContent) {
+      const additions = new Map();
+      for (const line of text.split('\n')) {
+        if (!line.trim()) continue;
+        const match = /^(0[1-9]|1[0-2]) ([^\r]+)$/.exec(line);
+        if (!match) throw new Error('Invalid legacy Future Log row in ' + name + '. Correct the archive before importing.');
+        const month = name.slice(0, 4) + '-' + match[1] + '.txt';
+        additions.set(month, (additions.get(month) ?? '') + '-- ' + match[2] + '\n');
+      }
+      for (const [month, appended] of additions) {
+        const stored = snapshots.get(month).stored;
+        const sha = remote.get(month);
+        const current = sha === undefined ? '' : await request('/git/blobs/' + sha, 'GET', undefined, true);
+        const text = current + (current && !current.endsWith('\n') ? '\n' : '') + appended;
+        uploads.push({name: month, text});
+        downloads.push({name: month, stored, text, sha: null});
+      }
+    }
+    const archiveShas = Object.fromEntries(futureFiles.filter(name => remote.has(name)).map(name => [name, remote.get(name)]));
+    if (Object.keys(archiveShas).length) fenceText = JSON.stringify({format: futureFormat, archives: archiveShas}) + '\n';
+    futurePending = false;
+  }
+
   let expectedHead = parent;
-  if (uploads.length) {
+  if (uploads.length || fenceText) {
     await assertLocalSnapshots();
     const nextTree = await request('/git/trees', 'POST', {
       base_tree: commit.tree.sha,
-      tree: uploads.map(({name, text}) => ({
-        path: isCollection(name) ? name : 'journal/' + nestedPath(name), type: 'blob', mode: '100644', ...(text === null ? {sha:null} : {content:text}),
-      })),
+      tree: [
+        ...uploads.map(({name, text}) => ({
+          path: isCollection(name) ? name : 'journal/' + nestedPath(name), type: 'blob', mode: '100644', ...(text === null ? {sha:null} : {content:text}),
+        })),
+        ...(fenceText ? [{path: futureFence, type: 'blob', mode: '100644', content: fenceText}] : []),
+      ],
     });
     const next = await request('/git/commits', 'POST', {
-      message: 'Sync BujoLite journal', tree: nextTree.sha, parents: [parent],
+      message: fenceText ? 'Import BujoLite Future Log into monthly logs' : 'Sync BujoLite journal', tree: nextTree.sha, parents: [parent],
     });
     await assertLocalSnapshots();
     try {
@@ -310,8 +400,9 @@ async function syncAttempt(store, request, resolution, retryGuard, accepted) {
       throw error;
     }
     expectedHead = next.sha;
-    for (const {name,text} of uploads) accepted.set(name, {text});
-    for (const {name, text} of uploads) { if(text===null) delete days[name]; else days[name] = {sha: null, text}; }
+    if (fenceText) days[futureFence] = {sha: null, text: fenceText};
+    for (const {name,text} of uploads) accepted.set(name, {text: text === null ? null : normalize(text)});
+    for (const {name, text} of uploads) { if(text===null) delete days[name]; else days[name] = {sha: null, text: normalize(text)}; }
   }
 
   // Downloads (including removals) must still describe the current remote head.
@@ -339,7 +430,7 @@ async function syncAttempt(store, request, resolution, retryGuard, accepted) {
       continue;
     }
     if(text===null) { await store.remove(name); delete days[name]; }
-    else { await store.write(name, text); days[name] = {sha, text}; }
+    else { await store.write(name, text); days[name] = {sha, text: normalize(text)}; }
   }
   await store.writeState({key, days});
   // Keep the path to a deleted terminal intact while a source edit conflict is
@@ -351,7 +442,7 @@ async function syncAttempt(store, request, resolution, retryGuard, accepted) {
     if (chain.some(name => conflicts.includes(name))) for (const name of chain) retainedIntent.add(name);
   }
   if(store.clearDeletion) for(const name of files) if(isCollection(name) && !retainedIntent.has(name) && !conflicts.includes(name) && (await store.read(name)!==null || !remote.has(name) || uploads.some(u=>u.name===name&&u.text===null))) await store.clearDeletion(name);
-  return {uploaded: uploads.length, downloaded: downloads.length, conflicts, details};
+  return {uploaded: uploads.length, downloaded: downloads.length, conflicts, details, ...(futurePending ? {futurePending} : {})};
 }
 
 module.exports = {syncJournal, syncWithRepository, retryDelay, isDay, isFuture, isCollection, nestedPath, normalize};

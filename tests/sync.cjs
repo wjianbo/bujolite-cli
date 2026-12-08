@@ -235,3 +235,31 @@ test('BUG-03 CLI captures a referenced target appearing after directory enumerat
   const list=a.store.list;a.store.list=async()=>{const names=await list();await a.store.write(dest,base);return names;};
   const result=await a.run(api);assert.deepEqual(result.conflicts,[]);assert.deepEqual([...api.files],[[dest,base]]);
 });
+
+test('legacy annual import preserves archive, duplicate lines and dates and fences older clients', async t => {
+  const legacy = '2026-future.txt';
+  const month = '2026-12.txt';
+  const content = '12 x * 日本語\n12 x * 日本語\n01 - 中文\n';
+  const calendar = '01 o Appointment\r\n-- x * 日本語\r\n';
+  const api = server({[legacy]: content, [month]: calendar});
+  const cli = await fixture(t);
+  assert.deepEqual((await cli.run(api)).conflicts, []);
+  assert.equal(await cli.store.read(legacy), content);
+  assert.equal(api.files.get(physical(legacy)), content);
+  assert.equal(api.files.get(physical(month)), calendar + '-- x * 日本語\n-- x * 日本語\n');
+  assert.ok(api.files.has('journal/0000-00.txt'));
+  const upgraded = await fixture(t, {}, '.github-ssh-sync-state.json');
+  await upgraded.run(api);
+  assert.equal(await upgraded.store.read(month), calendar.replaceAll('\r\n', '\n') + '-- x * 日本語\n-- x * 日本語\n');
+  await upgraded.store.write(month, '01 o Appointment\n-- - * CLI edit\n');
+  await upgraded.run(api);
+  await cli.run(api);
+  assert.equal(await cli.store.read(month), '01 o Appointment\n-- - * CLI edit\n');
+  assert.equal(await cli.store.read('2026-01.txt'), '-- - 中文\n');
+
+  const older = await fixture(t, {[name]: '. pending older client note\n'});
+  const snapshot = new Map(api.files);
+  await assert.rejects(older.run(api, mobile.syncJournal), /legacy paths/);
+  assert.equal(await older.store.read(name), '. pending older client note\n');
+  assert.deepEqual(api.files, snapshot);
+});

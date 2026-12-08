@@ -51,42 +51,49 @@ with tempfile.TemporaryDirectory(prefix="bujo-tui-") as root:
 
         # Future Log: preserve other months and cross a year boundary.
         today = datetime.date.today()
-        first = (today.replace(day=28) + datetime.timedelta(days=4)).replace(day=1)
-        annual = pathlib.Path(root) / f"{first.year}/future.txt"
-        annual.parent.mkdir(parents=True, exist_ok=True)
-        other = first.month % 12 + 1
-        original = f"{other:02} - untouched\n"
-        annual.write_text(original, encoding="utf-8")
-        target = annual
-        prefix = f"{first.month:02} "
+        first = today.replace(day=1)
+        archive = pathlib.Path(root) / f"{first.year}/future.txt"
+        archive.parent.mkdir(parents=True, exist_ok=True)
+        archived = f"{first.month:02} - legacy archive\n"
+        archive.write_text(archived, encoding="utf-8")
+        current_month = pathlib.Path(root) / first.strftime("%Y/%m/monthly.txt")
+        current_month.parent.mkdir(parents=True, exist_ok=True)
+        summary = "01 o dated summary\r\n\r\n"
+        current_month.write_bytes(summary.encode())
+        target = current_month
+        normalized_summary = summary.replace("\r\n", "\n")
         os.write(master, "fa未来 日本語\r".encode())
-        expect(original + prefix + ". 未来 日本語\n")
+        expect(normalized_summary + "-- . 未来 日本語\n")
         os.write(master, b"\x1b")
         time.sleep(0.15)
-        os.write(master, b" ")
-        expect(original + prefix + "x 未来 日本語\n")
+        os.write(master, b"* ")
+        expect(normalized_summary + "-- x * 未来 日本語\n")
         os.write(master, b"e edited\r")
-        expect(original + prefix + "x 未来 日本語 edited\n")
+        expect(normalized_summary + "-- x * 未来 日本語 edited\n")
+        assert current_month.read_bytes() == (summary + "-- x * 未来 日本語 edited\n").encode()
         os.write(master, b"dn")
         time.sleep(0.15)
-        expect(original + prefix + "x 未来 日本語 edited\n")
+        expect(normalized_summary + "-- x * 未来 日本語 edited\n")
         os.write(master, b"dy")
-        expect(original)
+        expect(normalized_summary)
+
         # Advance to January of next year, then add a record there.
         for _ in range(13 - first.month):
             os.write(master, b"\x1b[C")
             time.sleep(0.08)
             drain()
-        target = pathlib.Path(root) / f"{first.year + 1}/future.txt"
+        target = pathlib.Path(root) / f"{first.year + 1}/01/monthly.txt"
         os.write(master, b"aNew year\r")
-        expect("01 . New year\n")
-        assert annual.read_text(encoding="utf-8") == original
+        expect("-- . New year\n")
+        assert current_month.read_bytes() == summary.encode()
+        assert archive.read_text(encoding="utf-8") == archived
+        assert not (archive.parent.parent / f"{first.year + 1}/future.txt").exists()
         os.write(master, b"\x1b")
         time.sleep(0.15)
         os.write(master, b"t")
         time.sleep(0.1)
         assert (pathlib.Path(root) / today.strftime("%Y/%m/%d.txt")).read_text() == ""
-        print("Future Log TUI add/edit/delete/toggle, month isolation and year navigation: PASS")
+        print("Yearly Log TUI add/edit/delete/toggle/star, date summary and cross-year isolation: PASS")
         os.write(master, b"q")
         assert proc.wait(timeout=5) == 0
         print("R01/R02 TUI add/edit/delete/cancel/toggle: PASS")

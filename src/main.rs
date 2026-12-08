@@ -7,10 +7,13 @@ use ratatui::crossterm::event::{self, Event, KeyCode, KeyEventKind, KeyModifiers
 use ratatui::{
     layout::{Constraint, Layout},
     style::{Color, Modifier, Style},
-    widgets::{List, ListItem, ListState, Paragraph},
+    widgets::{HighlightSpacing, List, ListItem, ListState, Paragraph},
     DefaultTerminal, Frame,
 };
-use std::io;
+use std::{
+    io,
+    time::{Duration, Instant},
+};
 use unicode_segmentation::UnicodeSegmentation;
 
 fn main() -> io::Result<()> {
@@ -61,7 +64,7 @@ fn main() -> io::Result<()> {
 
 fn run(terminal: &mut DefaultTerminal) -> io::Result<()> {
     let mut date = Local::now().date_naive();
-    let mut future = false;
+    let mut yearly = false;
     let mut daily_date = date;
     let mut lines = storage::load(date)?;
     let mut state = ListState::default();
@@ -72,22 +75,29 @@ fn run(terminal: &mut DefaultTerminal) -> io::Result<()> {
     let mut edit: Option<usize> = None;
     let mut insert_at = lines.len();
     let mut pending_delete = None;
+    let mut next_draw = Instant::now();
     loop {
-        terminal.draw(|f| {
-            draw(
-                f,
-                if future {
-                    format!("{} FUTURE / {:02}", date.year(), date.month())
-                } else {
-                    date.to_string()
-                },
-                &lines,
-                &mut state,
-                draft.as_deref().map(|text| (text, edit, insert_at)),
-                pending_delete.is_some(),
-                future,
-            )
-        })?;
+        // Wait briefly for input between frames. Crossterm's Unix TTY source
+        // skips even buffered input for a zero-length poll.
+        let until_draw = next_draw.saturating_duration_since(Instant::now());
+        if until_draw.is_zero() || !event::poll(until_draw)? {
+            terminal.draw(|f| {
+                draw(
+                    f,
+                    if yearly {
+                        format!("{} YEAR / {:02}", date.year(), date.month())
+                    } else {
+                        date.to_string()
+                    },
+                    &lines,
+                    &mut state,
+                    draft.as_deref().map(|text| (text, edit, insert_at)),
+                    pending_delete.is_some(),
+                    yearly,
+                )
+            })?;
+            next_draw = Instant::now() + Duration::from_millis(16);
+        }
         match event::read()? {
             Event::Key(key) if key.kind != KeyEventKind::Release => {
                 if key.modifiers.contains(KeyModifiers::CONTROL) && key.code == KeyCode::Char('c') {
@@ -106,19 +116,12 @@ fn run(terminal: &mut DefaultTerminal) -> io::Result<()> {
                         }
                         KeyCode::Enter => {
                             let value = input.trim_end().to_owned();
-                            if value.is_empty()
-                                || [".", "x", "o", "-", "*", "<", ">"].contains(&value.as_str())
-                            {
+                            if journal::is_empty_entry(&value) {
                                 draft = None;
                                 edit = None;
                                 continue;
                             }
-                            if future
-                                && (!matches!(
-                                    value.as_bytes().get(..2),
-                                    Some(b". " | b"x " | b"o " | b"- " | b"* " | b"> " | b"< ")
-                                ) || value.get(2..).is_none_or(|s| s.trim().is_empty()))
-                            {
+                            if yearly && !journal::is_marked_entry(&value) {
                                 continue;
                             }
                             if let Some(i) = edit.take() {
@@ -131,7 +134,7 @@ fn run(terminal: &mut DefaultTerminal) -> io::Result<()> {
                                 insert_at += 1;
                                 draft = Some(prefix);
                             }
-                            save_view(date, future, &lines)?;
+                            save_view(date, yearly, &lines)?;
                         }
                         KeyCode::Char(c)
                             if !key
@@ -149,7 +152,7 @@ fn run(terminal: &mut DefaultTerminal) -> io::Result<()> {
                         match key.code {
                             KeyCode::Char('y') => {
                                 lines.remove(index);
-                                save_view(date, future, &lines)?;
+                                save_view(date, yearly, &lines)?;
                                 state
                                     .select(lines.len().checked_sub(1).map(|last| index.min(last)));
                                 pending_delete = None;
@@ -162,19 +165,15 @@ fn run(terminal: &mut DefaultTerminal) -> io::Result<()> {
                 }
                 match key.code {
                     KeyCode::Char('f') => {
-                        if future {
+                        if yearly {
                             date = daily_date;
                         } else {
                             daily_date = date;
                             let today = Local::now().date_naive();
-                            date = today
-                                .with_day(1)
-                                .unwrap_or(today)
-                                .checked_add_months(chrono::Months::new(1))
-                                .unwrap_or(today);
+                            date = today.with_day(1).unwrap_or(today);
                         }
-                        future = !future;
-                        lines = load_view(date, future)?;
+                        yearly = !yearly;
+                        lines = load_view(date, yearly)?;
                         state = ListState::default();
                         if !lines.is_empty() {
                             state.select(Some(0));
@@ -186,7 +185,7 @@ fn run(terminal: &mut DefaultTerminal) -> io::Result<()> {
                     KeyCode::Char('q') => break,
                     KeyCode::Char('a') => {
                         insert_at = state.selected().map_or(lines.len(), |i| i + 1);
-                        draft = Some(if future {
+                        draft = Some(if yearly {
                             ". ".to_owned()
                         } else {
                             String::new()
@@ -198,11 +197,15 @@ fn run(terminal: &mut DefaultTerminal) -> io::Result<()> {
                             draft = Some(lines[i].clone());
                         }
                     }
-                    KeyCode::Char(' ') => {
+                    KeyCode::Char(' ' | '*') => {
                         if let Some(i) = state.selected() {
-                            if let Some(value) = journal::toggle(&lines[i]) {
+                            let value = match key.code {
+                                KeyCode::Char('*') => journal::toggle_importance(&lines[i]),
+                                _ => journal::toggle(&lines[i]),
+                            };
+                            if let Some(value) = value {
                                 lines[i] = value;
-                                save_view(date, future, &lines)?;
+                                save_view(date, yearly, &lines)?;
                             }
                         }
                     }
@@ -220,20 +223,20 @@ fn run(terminal: &mut DefaultTerminal) -> io::Result<()> {
                     }
                     KeyCode::Left | KeyCode::Right | KeyCode::Char('t') => {
                         if key.code == KeyCode::Char('t') {
-                            future = false;
+                            yearly = false;
                         }
                         date = match key.code {
-                            KeyCode::Left if future => date
+                            KeyCode::Left if yearly => date
                                 .checked_sub_months(chrono::Months::new(1))
                                 .unwrap_or(date),
-                            KeyCode::Right if future => date
+                            KeyCode::Right if yearly => date
                                 .checked_add_months(chrono::Months::new(1))
                                 .unwrap_or(date),
                             KeyCode::Left => date.checked_sub_days(Days::new(1)).unwrap_or(date),
                             KeyCode::Right => date.checked_add_days(Days::new(1)).unwrap_or(date),
                             _ => Local::now().date_naive(),
                         };
-                        lines = load_view(date, future)?;
+                        lines = load_view(date, yearly)?;
                         state = ListState::default();
                         if !lines.is_empty() {
                             state.select(Some(0));
@@ -248,37 +251,20 @@ fn run(terminal: &mut DefaultTerminal) -> io::Result<()> {
     Ok(())
 }
 
-fn load_view(date: chrono::NaiveDate, future: bool) -> io::Result<Vec<String>> {
-    if !future {
-        return storage::load(date);
+fn load_view(date: chrono::NaiveDate, yearly: bool) -> io::Result<Vec<String>> {
+    if yearly {
+        storage::load_month(date.year(), date.month())
+    } else {
+        storage::load(date)
     }
-    let prefix = format!("{:02} ", date.month());
-    Ok(storage::load_future(date.year() as u16)?
-        .into_iter()
-        .filter_map(|line| line.strip_prefix(&prefix).map(str::to_owned))
-        .collect())
 }
 
-fn save_view(date: chrono::NaiveDate, future: bool, lines: &[String]) -> io::Result<()> {
-    if !future {
-        return storage::save(date, lines);
+fn save_view(date: chrono::NaiveDate, yearly: bool, lines: &[String]) -> io::Result<()> {
+    if yearly {
+        storage::save_month(date.year(), date.month(), lines)
+    } else {
+        storage::save(date, lines)
     }
-    let year = date.year() as u16;
-    let prefix = format!("{:02} ", date.month());
-    let original = storage::load_future(year)?;
-    let mut replacement = lines.iter().map(|line| format!("{prefix}{line}"));
-    let mut output = Vec::new();
-    for line in original {
-        if line.starts_with(&prefix) {
-            if let Some(next) = replacement.next() {
-                output.push(next);
-            }
-        } else {
-            output.push(line);
-        }
-    }
-    output.extend(replacement);
-    storage::save_future(year, &output)
 }
 
 fn draw(
@@ -288,7 +274,7 @@ fn draw(
     state: &mut ListState,
     draft: Option<(&str, Option<usize>, usize)>,
     confirming_delete: bool,
-    future: bool,
+    yearly: bool,
 ) {
     let [header, body, footer] = Layout::vertical([
         Constraint::Length(1),
@@ -304,10 +290,11 @@ fn draw(
         ),
         header,
     );
+    let entry_width = body.width.saturating_sub(2);
     let mut items: Vec<ListItem> = lines
         .iter()
         .map(|s| {
-            let item = ListItem::new(journal::display(s));
+            let item = ListItem::new(journal::display(s, entry_width, body.height, false));
             if s.starts_with("x ") {
                 item.style(Style::default().add_modifier(Modifier::DIM))
             } else {
@@ -318,7 +305,8 @@ fn draw(
     let mut editing_state = state.clone();
     if let Some((text, edit, insert_at)) = draft {
         let index = edit.unwrap_or(insert_at);
-        let item = ListItem::new(format!("{text}▏")).style(Style::default().fg(Color::Green));
+        let item = ListItem::new(journal::display(text, entry_width, body.height, true))
+            .style(Style::default().fg(Color::Green));
         if edit.is_some() {
             items[index] = item;
         } else {
@@ -328,6 +316,7 @@ fn draw(
     }
     let list = List::new(items)
         .highlight_symbol("› ")
+        .highlight_spacing(HighlightSpacing::Always)
         .highlight_style(Style::default().add_modifier(Modifier::REVERSED));
     if draft.is_some() {
         f.render_stateful_widget(list, body, &mut editing_state);
@@ -338,10 +327,10 @@ fn draw(
         "Delete selected entry?  y yes  n cancel"
     } else if draft.is_some() {
         "Enter save • Esc cancel • Backspace erase"
-    } else if future {
-        "a add  e edit  d delete  Space done  ←→ month  f day  t today  q quit"
+    } else if yearly {
+        "a add  e edit  d delete  Space done  * star  ←→ month  f day  t today  q quit"
     } else {
-        "a add  e edit  d delete  Space done  ↑↓ select  ←→ date  f future  t today  q quit"
+        "a add  e edit  d delete  Space done  * star  ↑↓ select  ←→ date  f yearly  t today  q quit"
     };
     f.render_widget(
         Paragraph::new(help).style(Style::default().add_modifier(Modifier::DIM)),

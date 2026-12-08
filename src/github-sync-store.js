@@ -43,8 +43,9 @@ async function createJournalStore(root, metadata = '.github-sync-state.json') {
     async list() {
       const names = [];
       for (const year of await entries(root)) if (year.isDirectory() && /^\d{4}$/.test(year.name)) {
-        if ((await entries(path.join(root, year.name))).some(file => file.isFile() && file.name === 'future.txt')) names.push(year.name + '-future.txt');
-        for (const month of await entries(path.join(root, year.name))) if (month.isDirectory() && /^\d{2}$/.test(month.name)) {
+        const yearEntries = await entries(path.join(root, year.name));
+        if (yearEntries.some(file => file.isFile() && file.name === 'future.txt')) names.push(year.name + '-future.txt');
+        for (const month of yearEntries) if (month.isDirectory() && /^\d{2}$/.test(month.name)) {
           for (const file of await entries(path.join(root, year.name, month.name))) {
             if (!file.isFile()) continue;
             if (file.name === 'monthly.txt') names.push(year.name + '-' + month.name + '.txt');

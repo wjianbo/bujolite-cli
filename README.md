@@ -15,7 +15,7 @@ cargo install --path .
 bujo
 ```
 
-Press **a** to add a line, **Enter** to save and continue, **Esc** to cancel. Use **e** to edit a selected entry, **d** to delete it (**y** to confirm, **n** or **Esc** to cancel), **Space** to toggle a task, **Up/Down** to select, **Left/Right** to change date, **t** to return to today, **q** to quit. Entries are saved immediately on submission.
+Press **a** to add a line, **Enter** to save and continue, **Esc** to cancel. Use **e** to edit a selected entry, **d** to delete it (**y** to confirm, **n** or **Esc** to cancel), **Space** to toggle a task, **`*`** to toggle importance, **Up/Down** to select, **Left/Right** to change date, **t** to return to today, **q** to quit. Entries are saved immediately on submission.
 
 ## File format
 
@@ -42,18 +42,18 @@ bujo list --date 2026-12-03 --json
 
 Dates default to local today. Pass one entry after `--`; markers are stored as supplied. Add exits successfully only after saving; list prints a JSON array. Both use the existing journal lock, so quit the TUI before calling them. See [shared journal format](docs/shared-journal.md).
 
-## Future Log (experimental)
+## Yearly Log
 
 ```sh
 bujo future add --year 2027 --month 03 -- ". Prepare documents"
 bujo future list --year 2027 --json
 ```
 
-Annual files use `YYYY/future.txt` under the local journal root, and `journal/YYYY/future.txt` remotely. Each line starts with a two-digit month and a space, followed by the ordinary entry marker and text. Multiple entries per month are allowed. Both sync transports use this mapping. In the TUI, press **f** to switch between Daily Log and Future Log. Future Log opens at the next calendar month; switching back restores the previous daily date. Left/Right changes the month in Future Log, including across years; **t** returns to today. Add, edit, delete and task toggling apply to the selected month. Upgrade both clients before relying on Future Log synchronization.
+The historical future command name remains available for scripts. It edits the undated entries in YYYY/MM/monthly.txt and lists them in month order, keeping the two-digit month prefix in JSON. Dated Calendar summaries stay in the same month file. Press **f** in the TUI to switch between Daily Log and Yearly Log. Yearly Log opens at the current month. Left/Right changes the month, including across years. Press **f** again to restore the previous daily date, or **t** to return to today. The legacy Future Log archive is imported on the first successful sync with the upgraded clients. See the [shared journal contract](docs/shared-journal.md#unified-logs-and-legacy-future-log) for the upgrade order.
 
 ## GitHub sync
 
-Create a **separate private GitHub data repository** and initialize it with a README. Create a fine-grained personal access token restricted to that repository, with **Contents: Read and write**. Use the same repository on mobile and CLI. Daily files are stored as `journal/YYYY/MM/DD.txt` on its default branch. Monthly files use `journal/YYYY/MM/monthly.txt`; collections use `collections/NAME.txt`. CLI sync preserves both, while its editing commands currently cover Daily Log only.
+Create a **separate private GitHub data repository** and initialize it with a README. Create a fine-grained personal access token restricted to that repository, with **Contents: Read and write**. Use the same repository on mobile and CLI. Daily files are stored as `journal/YYYY/MM/DD.txt` on its default branch. Monthly files use `journal/YYYY/MM/monthly.txt`; collections use `collections/NAME.txt`. CLI sync preserves both formats, and the Yearly Log editor updates the undated monthly entries.
 
 Build BujoLite with current stable Rust (the file lock requires at least Rust 1.89). The `bujo sync` command also requires Node.js 22 or newer. Quit the journal UI before syncing.
 
