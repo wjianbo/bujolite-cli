@@ -42,6 +42,12 @@ bujo list --date 2026-12-03 --json
 
 Dates default to local today. Pass one entry after `--`; markers are stored as supplied. Add exits successfully only after saving; list prints a JSON array. Both use the existing journal lock, so quit the TUI before calling them. See [shared journal format](docs/shared-journal.md).
 
+## Global search
+
+Press **/** and type to search all local Daily, Monthly, Yearly/Future, and Collection entries. Use **Up/Down** to select a result, **Enter** to see it in its original file, and **Esc** to go back. Search uses literal, case-insensitive text matching, including Chinese and Japanese. It works offline and opens the source in a read-only view.
+
+For scripts, run `bujo search -- "your query"`. Each result includes its relative file path, one-based line number, log, date or collection, and matching text. No matches produce no output.
+
 ## Yearly Log
 
 ```sh

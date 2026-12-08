@@ -1,15 +1,19 @@
 """R01/R02: exercise actual terminal event handling against a temporary journal."""
 import datetime
+import fcntl
 import os
 import pathlib
 import pty
 import select
 import subprocess
+import struct
+import termios
 import tempfile
 import time
 
 with tempfile.TemporaryDirectory(prefix="bujo-tui-") as root:
     master, slave = pty.openpty()
+    fcntl.ioctl(slave, termios.TIOCSWINSZ, struct.pack("HHHH", 24, 80, 0, 0))
     env = dict(os.environ, BUJOLITE_DIR=root, TERM="xterm-256color")
     proc = subprocess.Popen([os.environ.get("BUJO_BIN", "target/debug/bujo")], stdin=slave, stdout=slave, stderr=slave, env=env)
     os.close(slave)
@@ -94,6 +98,32 @@ with tempfile.TemporaryDirectory(prefix="bujo-tui-") as root:
         time.sleep(0.1)
         assert (pathlib.Path(root) / today.strftime("%Y/%m/%d.txt")).read_text() == ""
         print("Yearly Log TUI add/edit/delete/toggle/star, date summary and cross-year isolation: PASS")
+        # Global search opens a Collection line in the context of the original file.
+        collection = pathlib.Path(root) / "collections" / "Search notes.txt"
+        collection.parent.mkdir()
+        content = "- Neighboring note\n. 中文 日本語 MIXED [x]\n"
+        collection.write_text(content, encoding="utf-8")
+
+        def expect_screen(text):
+            data = bytearray()
+            deadline = time.monotonic() + 5
+            while time.monotonic() < deadline:
+                if select.select([master], [], [], 0.1)[0]:
+                    data.extend(os.read(master, 65536))
+                    if text.encode("utf-8") in data:
+                        return
+            raise AssertionError(f"Expected terminal text {text!r}; got {data!r}")
+
+        os.write(master, "/日本語 mixed [x]".encode())
+        expect_screen("Collection · Search notes")
+        os.write(master, b"\r")
+        expect_screen("collections/Search notes.txt")
+        os.write(master, b"\x1b")
+        time.sleep(0.15)
+        os.write(master, b"\x1b")
+        time.sleep(0.15)
+        assert collection.read_text(encoding="utf-8") == content
+        print("Global search TUI literal CJK matching and original row navigation: PASS")
         os.write(master, b"q")
         assert proc.wait(timeout=5) == 0
         print("R01/R02 TUI add/edit/delete/cancel/toggle: PASS")

@@ -7,6 +7,7 @@ pub enum Command {
     Tui,
     Sync,
     Path,
+    Search(String),
     Add(NaiveDate, String),
     List(NaiveDate),
     YearlyAdd(i32, u32, String),
@@ -24,6 +25,15 @@ pub fn parse(args: &[String]) -> io::Result<Command> {
     match first {
         "sync" if args.len() == 1 => return Ok(Command::Sync),
         "path" if args.len() == 1 => return Ok(Command::Path),
+        "search" => match &args[1..] {
+            [query] | [_, query] if args.len() == 2 || args[1] == "--" => {
+                if query.trim().is_empty() || query.contains(['\r', '\n', '\0']) {
+                    return Err(invalid("Expected one nonempty search query"));
+                }
+                return Ok(Command::Search(query.clone()));
+            }
+            _ => return Err(invalid("Usage: bujo search -- QUERY")),
+        },
         "future" => return parse_yearly(&args[1..]),
         "add" | "list" => (),
         _ => return Err(invalid("Unknown command or arguments; see bujo --help")),

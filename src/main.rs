@@ -1,5 +1,7 @@
 mod commands;
 mod journal;
+mod search;
+mod search_screen;
 mod storage;
 
 use chrono::{Datelike, Days, Local};
@@ -19,13 +21,30 @@ use unicode_segmentation::UnicodeSegmentation;
 fn main() -> io::Result<()> {
     let args: Vec<String> = std::env::args().skip(1).collect();
     if matches!(args.first().map(String::as_str), Some("--help" | "-h")) {
-        println!("BujoLite CLI\nUsage: bujo [sync | path | add [--date YYYY-MM-DD] -- TEXT | list [--date YYYY-MM-DD] --json]\n\n  bujo future add --year YYYY --month MM -- TEXT\n  bujo future list --year YYYY --json\nBUJOLITE_DIR sets the journal directory.");
+        println!("BujoLite CLI\nUsage: bujo [sync | path | add [--date YYYY-MM-DD] -- TEXT | list [--date YYYY-MM-DD] --json]\n\n  bujo future add --year YYYY --month MM -- TEXT\n  bujo future list --year YYYY --json\n  bujo search -- QUERY\nBUJOLITE_DIR sets the journal directory.");
         return Ok(());
     }
     let root = storage::root()?;
     let command = commands::parse(&args)?;
     if matches!(&command, commands::Command::Path) {
         println!("{}", root.display());
+        return Ok(());
+    }
+    if let commands::Command::Search(query) = &command {
+        use std::io::Write;
+        let sources = search::scan(&root)?;
+        let mut out = io::stdout().lock();
+        for found in search::find(&sources, query) {
+            writeln!(
+                out,
+                "{}:{}\t{}\t{}\t{}",
+                found.source.path,
+                found.line,
+                found.kind(),
+                found.label(),
+                found.text
+            )?;
+        }
         return Ok(());
     }
     std::fs::create_dir_all(&root)?;
@@ -57,12 +76,13 @@ fn main() -> io::Result<()> {
         return Ok(());
     }
     let mut terminal = ratatui::try_init()?;
-    let result = run(&mut terminal);
+    let result = run(&mut terminal, &root);
     ratatui::restore();
     result
 }
 
-fn run(terminal: &mut DefaultTerminal) -> io::Result<()> {
+fn run(terminal: &mut DefaultTerminal, root: &std::path::Path) -> io::Result<()> {
+    let mut search: Option<search_screen::SearchScreen> = None;
     let mut date = Local::now().date_naive();
     let mut yearly = false;
     let mut daily_date = date;
@@ -82,6 +102,10 @@ fn run(terminal: &mut DefaultTerminal) -> io::Result<()> {
         let until_draw = next_draw.saturating_duration_since(Instant::now());
         if until_draw.is_zero() || !event::poll(until_draw)? {
             terminal.draw(|f| {
+                if let Some(search) = search.as_mut() {
+                    search.draw(f);
+                    return;
+                }
                 draw(
                     f,
                     if yearly {
@@ -102,6 +126,12 @@ fn run(terminal: &mut DefaultTerminal) -> io::Result<()> {
             Event::Key(key) if key.kind != KeyEventKind::Release => {
                 if key.modifiers.contains(KeyModifiers::CONTROL) && key.code == KeyCode::Char('c') {
                     break;
+                }
+                if let Some(screen) = search.as_mut() {
+                    if !screen.handle(key) {
+                        search = None;
+                    }
+                    continue;
                 }
                 if let Some(input) = draft.as_mut() {
                     match key.code {
@@ -164,6 +194,7 @@ fn run(terminal: &mut DefaultTerminal) -> io::Result<()> {
                     continue;
                 }
                 match key.code {
+                    KeyCode::Char('/') => search = Some(search_screen::SearchScreen::new(root)),
                     KeyCode::Char('f') => {
                         if yearly {
                             date = daily_date;
@@ -328,9 +359,9 @@ fn draw(
     } else if draft.is_some() {
         "Enter save • Esc cancel • Backspace erase"
     } else if yearly {
-        "a add  e edit  d delete  Space done  * star  ←→ month  f day  t today  q quit"
+        "a add  e edit  d delete  Space done  * star  ←→ month  / search  f day  t today  q quit"
     } else {
-        "a add  e edit  d delete  Space done  * star  ↑↓ select  ←→ date  f yearly  t today  q quit"
+        "a add  e edit  d delete  Space done  * star  ↑↓ select  ←→ date  / search  f yearly  t today  q quit"
     };
     f.render_widget(
         Paragraph::new(help).style(Style::default().add_modifier(Modifier::DIM)),
