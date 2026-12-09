@@ -16,7 +16,9 @@ Mobile stores these local paths inside its sandbox's `journal/` directory. CLI d
 
 Daily/collection markers followed by ASCII space: `. ` task, `x ` completed, `o ` event, `- ` note, `* ` important, `> ` migrated, `< ` scheduled. Glyphs are display-only. CLI Space toggles `. ` and `x ` only; other states remain text. Monthly lines prepend a two-digit day or `--`, e.g. `04 o Appointment` or `-- . Read a book`. Collection names follow mobile's `[a-zA-Z0-9][a-zA-Z0-9 _-]{0,79}` restriction; contents can be Unicode.
 
-The CLI TUI and scriptable commands edit daily entries and the undated monthly entries shown in Yearly Log. Sync also transfers dated summaries and collections. Collection editing and lifecycle commands remain in the mobile app.
+Daily and Monthly in the TUI both edit the same `DD text` overview record in `YYYY/MM/monthly.txt`. Regular Daily entries remain in `YYYY/MM/DD.txt`. Undated monthly entries keep their `-- ` prefix and Bullet syntax. The scriptable `list --json` and `future list` commands keep their existing output.
+
+Legacy dated Bullet records display their bodies. When a date has several historical records, both clients join the bodies with ` / ` and consolidate them on save. New overview text that begins with a legacy marker prefix or the backslash-space escape prefix is stored with an extra backslash and space. Sync transfers those bytes between the clients.
 
 ## Migration and persistence
 
@@ -41,7 +43,7 @@ Token mode requires an initialized private GitHub repository, default branch, an
 
 Both transports use the same mobile-compatible three-way merge and non-forced ref update. Local state is `{key, days: {logicalName: {sha, text}}}`; logical daily/monthly names remain flat within metadata only. Token state is `.github-sync-state.json`; SSH uses `.github-ssh-sync-state.json` with a transport-specific repository key. A root refuses to switch transports when the other state file exists (including when both files exist). Use separate fresh roots even for the same repository. The initial repository binding is persisted before any upload/download; a failed first sync retains that binding. Never delete state files to bypass it.
 
-Independent dates transfer separately. Independent appends to a previously synced log merge; overlapping edits and deletion-versus-edit conflicts retain local and remote versions and return exit code 2. CLI reports names; compare both files and put the chosen/combined text in both copies, then sync again. There is no CLI conflict editor. Missing daily files are restored from remote; missing remote history is reported as a conflict. Empty files propagate explicit clearing.
+Independent appends to a previously synced log can merge. Different appends to the same overview date, overlapping edits, and deletion-versus-edit conflicts retain both versions and return exit code 2. CLI reports names. Compare both files and put the chosen text in both copies, then sync again. Missing daily files are restored from remote. Missing remote history is reported as a conflict. Empty files propagate explicit clearing.
 
 Collections follow mobile's deletion tombstone protocol: `collections/NAME.txt.deleted` contains the prior content. An unchanged remote collection can then be deleted; an edited remote conflicts. Remote collection deletion removes an unchanged local collection. Normal missing files never imply intentional local deletion. SSH removes index entries for explicit collection deletions. This preserves the mobile lifecycle without adding CLI lifecycle commands.
 

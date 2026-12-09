@@ -108,7 +108,31 @@ impl SearchScreen {
                 path.to_owned(),
                 lines
                     .iter()
-                    .map(|line| ListItem::new(journal::display(line, width, body.height, false)))
+                    .map(|line| {
+                        let display = if path.ends_with("/monthly.txt") {
+                            if let Some(entry) = line.strip_prefix("-- ") {
+                                journal::display(entry, width, body.height, false)
+                            } else if let Some((day, entry)) =
+                                line.split_once(' ').filter(|(day, _)| {
+                                    day.len() == 2 && day.bytes().all(|byte| byte.is_ascii_digit())
+                                })
+                            {
+                                let text = journal::wrap(
+                                    crate::overview::decode(entry),
+                                    width,
+                                    body.height,
+                                    false,
+                                    3,
+                                );
+                                format!("{day} {text}")
+                            } else {
+                                line.clone()
+                            }
+                        } else {
+                            journal::display(line, width, body.height, false)
+                        };
+                        ListItem::new(display)
+                    })
                     .collect::<Vec<_>>(),
                 state,
                 "↑↓ navigate  Esc results",
