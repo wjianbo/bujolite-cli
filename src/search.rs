@@ -240,7 +240,11 @@ pub fn find<'a>(sources: &'a [Source], query: &str) -> Vec<Match<'a>> {
                         }
                         content = entry;
                     }
-                    let text = crate::journal::entry_body(content);
+                    let text = if matches!(log, Log::Monthly) {
+                        crate::overview::decode(content)
+                    } else {
+                        crate::journal::entry_body(content)
+                    };
                     fold(text).contains(query).then_some(Match {
                         source,
                         line: index + 1,

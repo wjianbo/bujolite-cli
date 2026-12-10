@@ -1,4 +1,4 @@
-use chrono::NaiveDate;
+use chrono::{Datelike, NaiveDate};
 use std::{
     fs,
     io::{self, Write},
@@ -56,10 +56,27 @@ fn month_path(year: i32, month: u32) -> io::Result<PathBuf> {
 }
 
 pub fn load_month(year: i32, month: u32) -> io::Result<Vec<String>> {
-    Ok(read_text(&month_path(year, month)?)?
-        .lines()
+    Ok(month_entries(&read_month(year, month)?))
+}
+
+pub fn read_month(year: i32, month: u32) -> io::Result<String> {
+    read_text(&month_path(year, month)?)
+}
+
+pub fn month_entries(text: &str) -> Vec<String> {
+    text.lines()
         .filter_map(|line| line.strip_prefix("-- ").map(str::to_owned))
-        .collect())
+        .collect()
+}
+
+pub fn save_overview(date: NaiveDate, body: &str) -> io::Result<()> {
+    let path = month_path(date.year(), date.month())?;
+    let original = read_text(&path)?;
+    let updated = crate::overview::replace(&original, date.day(), body);
+    if updated != original {
+        write_atomic(path, &updated)?;
+    }
+    Ok(())
 }
 
 pub fn save_month(year: i32, month: u32, entries: &[String]) -> io::Result<()> {

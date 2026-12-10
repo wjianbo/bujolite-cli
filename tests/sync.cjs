@@ -79,6 +79,29 @@ test('R10: missing daily file is downloaded; missing remote daily is a conflict'
   api.files.delete(physical(name)); assert.deepEqual((await a.run(api)).conflicts,[name]);
 });
 
+test('independent overview dates merge; conflicting additions for one date stay separate', async t => {
+  const month = '2026-12.txt';
+  const original = '-- . task\n';
+  const a = await fixture(t, { [month]: original });
+  const b = await fixture(t);
+  const api = server();
+  await a.run(api);
+  await b.run(api);
+  await a.store.write(month, original + '29 First day\n');
+  await b.store.write(month, original + '30 Second day\n');
+  await a.run(api);
+  await b.run(api);
+  await a.run(api);
+  const merged = original + '29 First day\n30 Second day\n';
+  assert.equal(api.files.get(physical(month)), merged);
+  await a.store.write(month, merged + '31 Local\n');
+  await b.store.write(month, merged + '31 Remote\n');
+  await b.run(api);
+  assert.deepEqual((await a.run(api)).conflicts, [month]);
+  assert.equal(await a.store.read(month), merged + '31 Local\n');
+  assert.equal(api.files.get(physical(month)), merged + '31 Remote\n');
+});
+
 test('R11 R12: network interruption and 409/422 rejection keep baseline; retries succeed',async t=>{
   for(const failure of ['network',409,422]) {
     const a=await fixture(t,{[name]:base}), api=server(); await a.run(api);

@@ -6,6 +6,13 @@ const isFile = name => isDay(name) || isFuture(name) || isCollection(name);
 const nestedPath = name => {if(isFuture(name))return name.slice(0,4)+'/future.txt';const m=/^(\d{4})-(\d{2})(?:-(\d{2}))?\.txt$/.exec(name);return m[1]+'/'+m[2]+'/'+(m[3]||'monthly')+'.txt';};
 const normalize = text => text.replace(/\r\n/g, '\n').replace(/\n?$/, '\n').replace(/^\n$/, '');
 
+function overlapsOverview(name, extra, upstream) {
+  if (!/^\d{4}-\d{2}\.txt$/.test(name)) return false;
+  const slots = text => [...text.matchAll(/^(0[1-9]|[12]\d|3[01]) /gm)].map(match => match[1]);
+  const occupied = new Set(slots(upstream));
+  return slots(extra).some(slot => occupied.has(slot));
+}
+
 // This reserved flat path makes older mobile and CLI engines reject the tree
 // before any upload or download. The archive and existing sync schema stay put.
 const futureFence = 'journal/0000-00.txt';
@@ -328,6 +335,10 @@ async function syncAttempt(store, request, resolution, retryGuard, accepted) {
       const extra = local.slice(base.text.length);
       const remoteExtra = upstream.slice(base.text.length);
       const alreadyIncluded = remoteExtra.startsWith(extra) || remoteExtra.includes('\n' + extra);
+      if (!alreadyIncluded && overlapsOverview(name, extra, upstream)) {
+        conflict();
+        continue;
+      }
       const text = alreadyIncluded ? upstream : upstream + extra;
       if (text !== upstream) uploads.push({name, text});
       downloads.push({name, stored, text, sha: text === upstream ? sha : null});

@@ -17,6 +17,8 @@ bujo
 
 Press **a** to add a line, **Enter** to save and continue, **Esc** to cancel. Use **e** to edit a selected entry, **d** to delete it (**y** to confirm, **n** or **Esc** to cancel), **Space** to toggle a task, **`*`** to toggle importance, **Up/Down** to select, **Left/Right** to change date, **t** to return to today, **q** to quit. Entries are saved immediately on submission.
 
+Press **m** to open Monthly. Select a date and press **e** to edit that day's plain-text overview or **Enter** to open its Daily Log. In Daily the overview appears above the Bullet list when present. Press **o** to edit it. In either view, **Enter** saves and exits the overview editor. Confirming empty text deletes the overview and **Esc** cancels. In Monthly, **Tab** switches between the date rows and the Bullet entries when the Log has entries. **a** adds a Bullet entry.
+
 ## File format
 
 UTF-8 TXT (not Markdown), one file per day at `YYYY/MM/DD.txt` under the journal root:
@@ -55,7 +57,7 @@ bujo future add --year 2027 --month 03 -- ". Prepare documents"
 bujo future list --year 2027 --json
 ```
 
-The historical future command name remains available for scripts. It edits the undated entries in YYYY/MM/monthly.txt and lists them in month order, keeping the two-digit month prefix in JSON. Dated Calendar summaries stay in the same month file. Press **f** in the TUI to switch between Daily Log and Yearly Log. Yearly Log opens at the current month. Left/Right changes the month, including across years. Press **f** again to restore the previous daily date, or **t** to return to today. The legacy Future Log archive is imported on the first successful sync with the upgraded clients. See the [shared journal contract](docs/shared-journal.md#unified-logs-and-legacy-future-log) for the upgrade order.
+The historical future command name edits the undated entries in `YYYY/MM/monthly.txt` and lists them in month order, keeping the two-digit month prefix in JSON. Press **f** in the TUI to open Yearly at the current month. Left/Right changes the month, including across years. Press **f** again to return to the previous view, or **t** to open today's Daily Log. The first successful sync with the upgraded clients imports the legacy Future Log archive. See the [shared journal contract](docs/shared-journal.md#unified-logs-and-legacy-future-log) for the upgrade order.
 
 ## GitHub sync
 

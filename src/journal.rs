@@ -34,8 +34,15 @@ pub fn entry_body(line: &str) -> &str {
 
 pub fn display(line: &str, width: u16, height: u16, editing: bool) -> String {
     let (star, bullet, body) = display_parts(line);
-    let text_width = usize::from(width).saturating_sub(GUTTER_WIDTH).max(1);
-    let mut result = format!("{star} {bullet} ");
+    format!(
+        "{star} {bullet} {}",
+        wrap(body, width, height, editing, GUTTER_WIDTH)
+    )
+}
+
+pub fn wrap(body: &str, width: u16, height: u16, editing: bool, indent: usize) -> String {
+    let text_width = usize::from(width).saturating_sub(indent).max(1);
+    let mut result = String::new();
     let mut column = 0;
     let mut rows = 1;
     let text = body.graphemes(true).chain(editing.then_some("▏"));
@@ -46,7 +53,7 @@ pub fn display(line: &str, width: u16, height: u16, editing: bool) -> String {
                 break;
             }
             result.push('\n');
-            result.push_str("    ");
+            result.push_str(&" ".repeat(indent));
             column = 0;
             rows += 1;
         }

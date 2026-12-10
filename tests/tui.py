@@ -114,6 +114,36 @@ with tempfile.TemporaryDirectory(prefix="bujo-tui-") as root:
                         return
             raise AssertionError(f"Expected terminal text {text!r}; got {data!r}")
 
+        target = current_month
+        slot = today.strftime("%d")
+        other_slot = "02" if slot == "01" else "01"
+        preserved = f"{other_slot} - Other day\r\n-- x * task\r\n"
+        old_overview = "LegacyOverview 過去の予定"
+        target.write_bytes((f"{slot} o * {old_overview}\r\n" + preserved).encode())
+        drain()
+        os.write(master, b"m")
+        expect_screen("LegacyOverview")
+        os.write(master, b"* ")
+        time.sleep(0.1)
+        assert target.read_bytes() == (f"{slot} o * {old_overview}\r\n" + preserved).encode()
+        os.write(master, b"e" + b"\x7f" * len(old_overview) + "- Monthly 中文\r".encode())
+        expect(f"{slot} \\ - Monthly 中文\n" + preserved.replace("\r\n", "\n"))
+        os.write(master, b"\r")
+        expect_screen("Monthly")
+        os.write(master, b"o" + b"\x7f" * len("- Monthly 中文") + "Daily 日本語\r".encode())
+        expect(f"{slot} Daily 日本語\n" + preserved.replace("\r\n", "\n"))
+        os.write(master, b"m")
+        expect_screen("Daily")
+        os.write(master, b"e" + b"\x7f" * len("Daily 日本語") + b"\x1b")
+        time.sleep(0.15)
+        assert target.read_bytes() == (f"{slot} Daily 日本語\r\n" + preserved).encode()
+        os.write(master, b"e" + b"\x7f" * len("Daily 日本語") + b"\r")
+        expect(preserved.replace("\r\n", "\n"))
+        os.write(master, b"\r")
+        time.sleep(0.15)
+        assert (pathlib.Path(root) / today.strftime("%Y/%m/%d.txt")).read_bytes() == b""
+        print("Monthly and Daily TUI share one plain-text overview and preserve Bullet entries: PASS")
+
         os.write(master, "/日本語 mixed [x]".encode())
         expect_screen("Collection · Search notes")
         os.write(master, b"\r")
