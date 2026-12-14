@@ -88,6 +88,16 @@ unset BUJOLITE_GITHUB_TOKEN
 
 You can keep writing offline. When both sides append to the same previously synced day, sync combines their additions. For overlapping edits, both copies stay in place and sync reports the date. Compare the local file and the GitHub copy, then use the same chosen or combined text in both to resolve it. An empty day is saved as an empty file. Removing a daily file outside BujoLite does not propagate a deletion. Collection deletion follows the mobile tombstone protocol. Local flat TXT files migrate safely to nested paths; conflicting destinations fail with both copies retained. Remote legacy paths are refused and require a separately reviewed migration.
 
+## DevTerm installation and upgrades
+
+On Linux aarch64, run from the CLI checkout with curl, Python 3 and standard GNU utilities:
+
+```sh
+sh scripts/install-devterm.sh
+```
+
+The default preview is pinned to `2c84220`. To install another compatible preview, pass its full 40-character commit SHA. The installer checks the GitHub release SHA-256 digest and Yearly Log marker before replacing `~/.local/bin/bujo`. It prints the backup path when upgrading and skips identical builds. To roll back, copy the printed backup over the executable. Keep `~/.local/bin` on PATH. Installation never runs sync. Review the [upgrade order](docs/shared-journal.md#unified-logs-and-legacy-future-log) before syncing.
+
 ## DevTerm test build
 
 The **Rust CI / devterm** job produces `bujo-linux-arm64-<commit>` containing a static Linux ARM64 `bujo-linux-arm64` binary and `SHA256SUMS`. Download it from the matching [Actions run](https://github.com/wjianbo/bujolite-cli/actions/workflows/ci.yml). On DevTerm ARM64, extract it and run:
