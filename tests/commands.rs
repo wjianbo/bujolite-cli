@@ -132,3 +132,50 @@ fn global_search_uses_literal_multilingual_matching_and_preserves_local_files() 
     assert!(run(&missing, &["search", "anything"]).status.success());
     assert!(!missing.exists());
 }
+
+#[test]
+fn mobile_indentation_round_trips_through_daily_and_shared_yearly_month_files() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let date = "2026-12-03";
+    let rows = [". Parent", "  . * 中文", "    o 予定"];
+    for entry in rows {
+        assert!(run(root, &["add", "--date", date, "--", entry])
+            .status
+            .success());
+        assert!(run(
+            root,
+            &["future", "add", "--year", "2026", "--month", "12", "--", entry]
+        )
+        .status
+        .success());
+    }
+    for invalid in [
+        " . single space",
+        "\t. tab",
+        "   x odd spaces",
+        "  plain text",
+    ] {
+        assert!(!run(
+            root,
+            &["future", "add", "--year", "2026", "--month", "12", "--", invalid]
+        )
+        .status
+        .success());
+    }
+    assert_eq!(
+        std::fs::read_to_string(root.join("2026/12/03.txt")).unwrap(),
+        ". Parent\n  . * 中文\n    o 予定\n"
+    );
+    assert_eq!(
+        std::fs::read_to_string(root.join("2026/12/monthly.txt")).unwrap(),
+        "-- . Parent\n--   . * 中文\n--     o 予定\n"
+    );
+    assert_eq!(
+        serde_json::from_slice::<Vec<String>>(
+            &run(root, &["list", "--date", date, "--json"]).stdout
+        )
+        .unwrap(),
+        rows
+    );
+}

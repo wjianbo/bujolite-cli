@@ -263,3 +263,25 @@ test('legacy annual import preserves archive, duplicate lines and dates and fenc
   assert.equal(await older.store.read(name), '. pending older client note\n');
   assert.deepEqual(api.files, snapshot);
 });
+
+test('mobile indentation, stars and monthly prefixes survive CLI/mobile sync byte-for-byte', async t => {
+  const month = '2026-12.txt';
+  const initial = {
+    [name]: '. Parent\n  . * 中文\n    o 予定\n . Literal\n',
+    [month]: '04 o Appointment\n--   . * 中文\n--     o 日本語\n',
+  };
+  const api = server(initial);
+  const cli = await fixture(t), phone = await fixture(t);
+  assert.equal((await cli.run(api)).downloaded, 2);
+  assert.equal((await phone.run(api, mobile.syncJournal)).downloaded, 2);
+  for (const [file, text] of Object.entries(initial)) {
+    assert.equal(await cli.store.read(file), text);
+    assert.equal(await phone.store.read(file), text);
+  }
+  const modified = initial[month].replace('  . * 中文', '  x * 中文');
+  await cli.store.write(month, modified);
+  assert.equal((await cli.run(api)).uploaded, 1);
+  assert.equal((await phone.run(api, mobile.syncJournal)).downloaded, 1);
+  assert.equal(await phone.store.read(month), modified);
+  assert.equal(api.files.get(physical(month)), modified);
+});

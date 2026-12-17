@@ -16,6 +16,8 @@ Mobile stores these local paths inside its sandbox's `journal/` directory. CLI d
 
 Daily/collection markers followed by ASCII space: `. ` task, `x ` completed, `o ` event, `- ` note, `* ` important, `> ` migrated, `< ` scheduled. Glyphs are display-only. CLI Space toggles `. ` and `x ` only; other states remain text. Monthly lines prepend a two-digit day or `--`, e.g. `04 o Appointment` or `-- . Read a book`. Collection names follow mobile's `[a-zA-Z0-9][a-zA-Z0-9 _-]{0,79}` restriction; contents can be Unicode.
 
+Indented entries use pairs of ASCII spaces before the marker (after `-- ` for undated monthly entries), e.g. `--   . * 中文`. CLI renders the indentation, keeps it when toggling completion or importance, and carries it to the next entry on Return. Odd spaces, tabs and unmarked text stay literal. No stored bytes or sync format are changed.
+
 The CLI TUI and scriptable commands edit daily entries and the undated monthly entries shown in Yearly Log. Sync also transfers dated summaries and collections. Collection editing and lifecycle commands remain in the mobile app.
 
 ## Migration and persistence
